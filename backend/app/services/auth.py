@@ -44,6 +44,7 @@ from app.schemas.auth import (
     TokenPairResponse,
     UserResponse,
 )
+from app.services.audit import record_audit_event
 from app.services.rbac_seed import get_role_by_name, get_role_permission_codes, seed_rbac
 
 
@@ -183,6 +184,18 @@ class AuthService:
             ip_address=ip_address,
             user_agent=user_agent,
         )
+        record_audit_event(
+            self.db,
+            organization_id=org.id,
+            actor_id=user.id,
+            actor_email=user.email,
+            action="auth.register",
+            resource_type="user",
+            resource_id=str(user.id),
+            ip_address=ip_address,
+            details={"organization_slug": org.slug},
+            commit=False,
+        )
         self.db.commit()
         return pair, verify_raw
 
@@ -200,16 +213,43 @@ class AuthService:
         if user is None or not user.is_active:
             raise AuthenticationError("Invalid email or password.")
 
+        org_id = self._primary_org_id(user.id)
         locked_until = _as_utc(user.locked_until)
         if locked_until is not None and locked_until > now:
+            record_audit_event(
+                self.db,
+                organization_id=org_id,
+                actor_id=user.id,
+                actor_email=user.email,
+                action="auth.login_blocked_locked",
+                resource_type="user",
+                resource_id=str(user.id),
+                outcome="denied",
+                ip_address=ip_address,
+            )
             raise AuthenticationError(
                 "Account is temporarily locked due to repeated failed login attempts."
             )
 
         if not verify_password(password, user.password_hash):
             user.failed_login_attempts += 1
+            locked_now = False
             if user.failed_login_attempts >= self.settings.max_failed_login_attempts:
                 user.locked_until = now + timedelta(minutes=self.settings.account_lockout_minutes)
+                locked_now = True
+            record_audit_event(
+                self.db,
+                organization_id=org_id,
+                actor_id=user.id,
+                actor_email=user.email,
+                action="auth.account_locked" if locked_now else "auth.login_failed",
+                resource_type="user",
+                resource_id=str(user.id),
+                outcome="failure",
+                ip_address=ip_address,
+                details={"failed_attempts": user.failed_login_attempts},
+                commit=False,
+            )
             self.db.commit()
             raise AuthenticationError("Invalid email or password.")
 
@@ -223,13 +263,34 @@ class AuthService:
                 expires_delta=timedelta(minutes=5),
                 settings=self.settings,
             )
+            record_audit_event(
+                self.db,
+                organization_id=org_id,
+                actor_id=user.id,
+                actor_email=user.email,
+                action="auth.mfa_challenge_issued",
+                resource_type="user",
+                resource_id=str(user.id),
+                ip_address=ip_address,
+                commit=False,
+            )
             self.db.commit()
             return TokenPairResponse(mfa_required=True, challenge_token=challenge)
 
         user.last_login_at = now
-        org_id = self._primary_org_id(user.id)
         pair = self._issue_session_tokens(
             user, organization_id=org_id, ip_address=ip_address, user_agent=user_agent
+        )
+        record_audit_event(
+            self.db,
+            organization_id=org_id,
+            actor_id=user.id,
+            actor_email=user.email,
+            action="auth.login",
+            resource_type="user",
+            resource_id=str(user.id),
+            ip_address=ip_address,
+            commit=False,
         )
         self.db.commit()
         return pair
@@ -253,7 +314,9 @@ class AuthService:
         if mfa is None or not mfa.is_verified:
             raise AuthenticationError("MFA is not configured for this account.")
 
+        org_id = self._primary_org_id(user.id)
         secret = decrypt_secret(mfa.secret_encrypted, self.settings)
+        used_recovery = False
         verified = verify_totp_code(secret, code)
         if not verified:
             code_hash = hash_token(code.strip().upper())
@@ -261,15 +324,38 @@ class AuthService:
                 remaining = [h for h in mfa.recovery_code_hashes if h != code_hash]
                 mfa.recovery_code_hashes = remaining
                 verified = True
+                used_recovery = True
         if not verified:
+            record_audit_event(
+                self.db,
+                organization_id=org_id,
+                actor_id=user.id,
+                actor_email=user.email,
+                action="auth.mfa_failed",
+                resource_type="user",
+                resource_id=str(user.id),
+                outcome="failure",
+                ip_address=ip_address,
+            )
             raise AuthenticationError("Invalid MFA verification code.")
 
         now = utcnow()
         mfa.last_used_at = now
         user.last_login_at = now
-        org_id = self._primary_org_id(user.id)
         pair = self._issue_session_tokens(
             user, organization_id=org_id, ip_address=ip_address, user_agent=user_agent
+        )
+        record_audit_event(
+            self.db,
+            organization_id=org_id,
+            actor_id=user.id,
+            actor_email=user.email,
+            action="auth.mfa_verified",
+            resource_type="user",
+            resource_id=str(user.id),
+            ip_address=ip_address,
+            details={"used_recovery_code": used_recovery},
+            commit=False,
         )
         self.db.commit()
         return pair
@@ -285,6 +371,20 @@ class AuthService:
             # Reuse detection: revoke entire token family and session
             self.tokens.revoke_family(stored.family_id)
             self.sessions.revoke_session(stored.session_id)
+            user = self.users.get_by_id(stored.user_id)
+            org_id = self._primary_org_id(stored.user_id) if user else None
+            record_audit_event(
+                self.db,
+                organization_id=org_id,
+                actor_id=stored.user_id,
+                actor_email=user.email if user else None,
+                action="auth.refresh_reuse_detected",
+                resource_type="session",
+                resource_id=str(stored.session_id),
+                outcome="denied",
+                details={"family_id": str(stored.family_id)},
+                commit=False,
+            )
             self.db.commit()
             raise AuthenticationError("Refresh token reuse detected. Session revoked.")
 
@@ -340,6 +440,8 @@ class AuthService:
         session_id: uuid.UUID | None = None,
         refresh_token: str | None = None,
         all_sessions: bool = False,
+        organization_id: uuid.UUID | None = None,
+        actor_email: str | None = None,
     ) -> None:
         if all_sessions:
             self.sessions.revoke_all_for_user(user_id)
@@ -349,6 +451,17 @@ class AuthService:
             stored = self.tokens.get_refresh_by_hash(hash_token(refresh_token))
             if stored is not None and stored.user_id == user_id:
                 self.sessions.revoke_session(stored.session_id)
+        record_audit_event(
+            self.db,
+            organization_id=organization_id or self._primary_org_id(user_id),
+            actor_id=user_id,
+            actor_email=actor_email,
+            action="auth.logout",
+            resource_type="session",
+            resource_id=str(session_id) if session_id else None,
+            details={"all_sessions": all_sessions},
+            commit=False,
+        )
         self.db.commit()
 
     def enroll_mfa(self, user: User) -> MfaEnrollResponse:
@@ -387,6 +500,16 @@ class AuthService:
         mfa.is_verified = True
         mfa.last_used_at = utcnow()
         user.mfa_enabled = True
+        record_audit_event(
+            self.db,
+            organization_id=self._primary_org_id(user.id),
+            actor_id=user.id,
+            actor_email=user.email,
+            action="auth.mfa_enabled",
+            resource_type="user",
+            resource_id=str(user.id),
+            commit=False,
+        )
         self.db.commit()
 
     def disable_mfa(self, user: User, *, password: str, code: str) -> None:
@@ -402,6 +525,16 @@ class AuthService:
                 raise AuthenticationError("Invalid MFA code.")
         self.db.delete(mfa)
         user.mfa_enabled = False
+        record_audit_event(
+            self.db,
+            organization_id=self._primary_org_id(user.id),
+            actor_id=user.id,
+            actor_email=user.email,
+            action="auth.mfa_disabled",
+            resource_type="user",
+            resource_id=str(user.id),
+            commit=False,
+        )
         self.db.commit()
 
     def request_password_reset(self, email: str) -> str | None:
@@ -432,6 +565,16 @@ class AuthService:
         user.locked_until = None
         ott.consumed_at = utcnow()
         self.sessions.revoke_all_for_user(user.id)
+        record_audit_event(
+            self.db,
+            organization_id=self._primary_org_id(user.id),
+            actor_id=user.id,
+            actor_email=user.email,
+            action="auth.password_reset_completed",
+            resource_type="user",
+            resource_id=str(user.id),
+            commit=False,
+        )
         self.db.commit()
 
     def verify_email(self, *, token: str) -> None:
@@ -443,6 +586,16 @@ class AuthService:
             raise NotFoundError("Account not found.")
         user.is_email_verified = True
         ott.consumed_at = utcnow()
+        record_audit_event(
+            self.db,
+            organization_id=self._primary_org_id(user.id),
+            actor_id=user.id,
+            actor_email=user.email,
+            action="auth.email_verified",
+            resource_type="user",
+            resource_id=str(user.id),
+            commit=False,
+        )
         self.db.commit()
 
     def change_password(
@@ -453,4 +606,14 @@ class AuthService:
         validate_password_strength(new_password)
         user.password_hash = hash_password(new_password)
         self.sessions.revoke_all_for_user(user.id)
+        record_audit_event(
+            self.db,
+            organization_id=self._primary_org_id(user.id),
+            actor_id=user.id,
+            actor_email=user.email,
+            action="auth.password_changed",
+            resource_type="user",
+            resource_id=str(user.id),
+            commit=False,
+        )
         self.db.commit()
