@@ -1,0 +1,71 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "datavault-backend"
+version = "0.1.0"
+description = "DataVault - Enterprise Data Management, Governance & Analytics Platform API"
+readme = "../README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["app", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "W",
+    "F",
+    "I",
+    "B",
+    "C4",
+    "UP",
+    "SIM",
+    "S",
+    "T20",
+]
+ignore = [
+    "S101",  # assert allowed in tests
+    "B008",  # FastAPI Depends() in default args
+    "S104",  # binding to 0.0.0.0 in Docker config
+    "S105",  # false positives on token type literals
+    "S106",
+    "S107",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101", "S105", "S106", "S107", "S311", "T20"]
+"alembic/**/*.py" = ["I001", "E501"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.mypy]
+python_version = "3.12"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+ignore_missing_imports = true
+exclude = ["alembic/versions/"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_functions = ["test_*"]
+addopts = "-v --strict-markers --tb=short"
+markers = [
+    "unit: fast isolated unit tests",
+    "integration: tests requiring database or services",
+    "security: security and authorization regression tests",
+    "ml: machine learning evaluation and reproducibility tests",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning:passlib.*",
+]
