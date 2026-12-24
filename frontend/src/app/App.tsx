@@ -15,12 +15,12 @@ import {
   QualityPage,
   ValidationPage,
 } from "@/features/workspace/CoreWorkspacePages";
+import { SettingsPage } from "@/features/settings/SettingsPage";
 import {
   AdminPage,
   IntelligencePage,
   LineagePage,
   PipelinesPage,
-  SettingsPage,
   StoragePage,
 } from "@/features/workspace/EnterprisePages";
 
