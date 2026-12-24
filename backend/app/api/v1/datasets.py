@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.exceptions import (
     AuthenticationError,
+    BadRequestError,
     ConflictError,
     NotFoundError,
     PayloadTooLargeError,
@@ -24,6 +25,8 @@ from app.dependencies.auth import (
     require_permissions,
 )
 from app.models.datasets import Folder
+from app.processing.exporters import export_dataframe, safe_export_filename
+from app.processing.readers import load_dataframe_from_bytes
 from app.repositories.datasets import DatasetRepository
 from app.schemas.common import MessageResponse, PaginatedResponse
 from app.schemas.datasets import (
@@ -492,6 +495,43 @@ def get_signed_download_link(
         details={"version_id": str(version_id) if version_id else "current"},
     )
     return link
+
+
+@router.get("/{dataset_id}/export")
+def export_dataset(
+    dataset_id: uuid.UUID,
+    fmt: str = Query(default="csv", max_length=16),
+    max_rows: int = Query(default=50_000, ge=1, le=200_000),
+    ctx: AuthContext = Depends(require_permissions(PermissionCode.DATASET_EXPORT)),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> StreamingResponse:
+    """Export the active dataset version in CSV, JSON, JSONL, XLSX, or Parquet format."""
+    ds = DatasetRepository(db).get_by_id(dataset_id, ctx.organization.id)
+    if ds is None:
+        raise NotFoundError("Dataset not found.")
+    DatasetService(db, settings).check_resource_access(ds, ctx, write=False)
+    if not ds.storage_key:
+        raise BadRequestError("Upload a dataset file before exporting.")
+    raw = get_storage_backend(settings).read_bytes(ds.storage_key)
+    df = load_dataframe_from_bytes(raw, ds.file_format, max_rows=max_rows)
+    payload, media_type, ext = export_dataframe(df, fmt)
+    filename = safe_export_filename(ds.name, ext)
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="dataset.exported",
+        resource_type="dataset",
+        resource_id=str(ds.id),
+        details={"format": ext, "rows_exported": len(df), "bytes": len(payload)},
+    )
+    return StreamingResponse(
+        iter([payload]),
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get("/{dataset_id}/download")
