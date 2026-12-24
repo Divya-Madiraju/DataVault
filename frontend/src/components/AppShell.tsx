@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { NavLink, useNavigate } from "react-router-dom";
 import {
   Activity,
@@ -20,7 +21,9 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthContext";
+import { NotificationCenter } from "@/components/NotificationCenter";
 import { Button } from "@/components/ui";
+import { useToast } from "@/components/toastContext";
 import { cn } from "@/utils/format";
 
 const NAV_ITEMS = [
@@ -39,10 +42,19 @@ const NAV_ITEMS = [
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { me, hasPermission, logout } = useAuth();
+  const { me, hasPermission, logout, switchOrg } = useAuth();
+  const qc = useQueryClient();
+  const { notify } = useToast();
   const navigate = useNavigate();
   const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const handleOrgSwitch = async (orgId: string) => {
+    await switchOrg(orgId);
+    qc.clear();
+    notify("Switched active organization workspace.", "info");
+    navigate("/");
+  };
 
   const toggleTheme = () => {
     const next = !dark;
@@ -151,6 +163,21 @@ export function AppShell({ children }: { children: ReactNode }) {
             </span>
           </div>
           <div className="flex items-center gap-2">
+            {me && me.organizations.length > 1 ? (
+              <select
+                aria-label="Switch organization"
+                value={me.organization?.id ?? ""}
+                onChange={(e) => void handleOrgSwitch(e.target.value)}
+                className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+              >
+                {me.organizations.map((org) => (
+                  <option key={org.id} value={org.id}>
+                    {org.name} ({org.role?.replace("_", " ") ?? "member"})
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            <NotificationCenter />
             <Button
               variant="outline"
               size="sm"
