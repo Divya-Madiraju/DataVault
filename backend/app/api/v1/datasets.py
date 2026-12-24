@@ -44,6 +44,7 @@ from app.schemas.datasets import (
     UpdateColumnMetadataRequest,
     UpdateDatasetRequest,
 )
+from app.services.audit import record_audit_event
 from app.services.datasets import DatasetService
 from app.storage.factory import get_storage_backend
 
@@ -131,6 +132,16 @@ def create_dataset(
         tags=body.tags,
         is_synthetic=body.is_synthetic,
     )
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="dataset.created",
+        resource_type="dataset",
+        resource_id=str(ds.id),
+        details={"name": ds.name, "classification": ds.classification},
+    )
     return svc.serialize(ds, owner_names={ctx.user.id: ctx.user.full_name})
 
 
@@ -175,9 +186,7 @@ def list_datasets(
     )
     owner_names = repo.get_owner_names({d.owner_id for d in items})
     fav_ids = repo.get_favorite_ids(ctx.user.id, [d.id for d in items])
-    serialized = [
-        svc.serialize(d, owner_names=owner_names, favorite_ids=fav_ids) for d in items
-    ]
+    serialized = [svc.serialize(d, owner_names=owner_names, favorite_ids=fav_ids) for d in items]
     return PaginatedResponse.create(items=serialized, total=total, page=page, page_size=page_size)
 
 
@@ -225,6 +234,17 @@ def update_dataset(
         ds.visibility = body.visibility
     if body.tags is not None:
         repo.replace_tags(ds, ctx.organization.id, body.tags)
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="dataset.updated",
+        resource_type="dataset",
+        resource_id=str(ds.id),
+        details={"fields": sorted(body.model_fields_set)},
+        commit=False,
+    )
     db.commit()
     refreshed = repo.get_by_id(dataset_id, ctx.organization.id)
     if refreshed is None:
@@ -244,6 +264,17 @@ def delete_dataset(
         raise NotFoundError("Dataset not found.")
     DatasetService(db, settings).check_resource_access(ds, ctx, write=True)
     ds.deleted_at = utcnow()
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="dataset.deleted",
+        resource_type="dataset",
+        resource_id=str(ds.id),
+        details={"name": ds.name, "soft_delete": True},
+        commit=False,
+    )
     db.commit()
     return MessageResponse(message="Dataset moved to trash (soft-deleted).")
 
@@ -262,6 +293,16 @@ def restore_deleted_dataset(
     svc = DatasetService(db, settings)
     ds.deleted_at = None
     ds.is_archived = False
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="dataset.restored",
+        resource_type="dataset",
+        resource_id=str(ds.id),
+        commit=False,
+    )
     db.commit()
     return svc.serialize(ds, owner_names=repo.get_owner_names({ds.owner_id}))
 
@@ -278,6 +319,16 @@ def archive_dataset(
     if ds is None:
         raise NotFoundError("Dataset not found.")
     ds.is_archived = True
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="dataset.archived",
+        resource_type="dataset",
+        resource_id=str(ds.id),
+        commit=False,
+    )
     db.commit()
     return DatasetService(db, settings).serialize(ds)
 
@@ -294,6 +345,16 @@ def unarchive_dataset(
     if ds is None:
         raise NotFoundError("Dataset not found.")
     ds.is_archived = False
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="dataset.unarchived",
+        resource_type="dataset",
+        resource_id=str(ds.id),
+        commit=False,
+    )
     db.commit()
     return DatasetService(db, settings).serialize(ds)
 
@@ -311,6 +372,16 @@ def duplicate_dataset(
         raise NotFoundError("Dataset not found.")
     svc = DatasetService(db, settings)
     clone = svc.duplicate_dataset(ds, ctx, new_name)
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="dataset.duplicated",
+        resource_type="dataset",
+        resource_id=str(clone.id),
+        details={"source_dataset_id": str(ds.id), "new_name": new_name},
+    )
     return svc.serialize(clone, owner_names={ctx.user.id: ctx.user.full_name})
 
 
@@ -366,6 +437,20 @@ async def upload_dataset_file(
         data=raw,
         change_summary=change_summary,
     )
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="dataset.uploaded",
+        resource_type="dataset",
+        resource_id=str(ds.id),
+        details={
+            "version_number": ver.version_number,
+            "file_size_bytes": ver.file_size_bytes,
+            "file_format": ver.file_format,
+        },
+    )
     return DatasetVersionResponse.model_validate(ver)
 
 
@@ -395,7 +480,18 @@ def get_signed_download_link(
     ds = DatasetRepository(db).get_by_id(dataset_id, ctx.organization.id)
     if ds is None:
         raise NotFoundError("Dataset not found.")
-    return DatasetService(db, settings).create_download_link(ds, ctx, version_id=version_id)
+    link = DatasetService(db, settings).create_download_link(ds, ctx, version_id=version_id)
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="dataset.download_link_created",
+        resource_type="dataset",
+        resource_id=str(ds.id),
+        details={"version_id": str(version_id) if version_id else "current"},
+    )
+    return link
 
 
 @router.get("/{dataset_id}/download")
@@ -416,6 +512,17 @@ def download_dataset(
     ver = DatasetRepository(db).get_version(ver_id, dataset_id, org_id)
     if ver is None:
         raise NotFoundError("Dataset version not found.")
+    actor_id = uuid.UUID(str(claims["sub"])) if claims.get("sub") else None
+    record_audit_event(
+        db,
+        organization_id=org_id,
+        actor_id=actor_id,
+        actor_email=None,
+        action="dataset.downloaded",
+        resource_type="dataset",
+        resource_id=str(dataset_id),
+        details={"version_id": str(ver_id), "file_size_bytes": ver.file_size_bytes},
+    )
     storage = get_storage_backend(settings)
     headers = {
         "Content-Disposition": f'attachment; filename="{ver.original_filename}"',
@@ -474,6 +581,17 @@ def update_column_metadata(
         col.classification = body.classification
     if body.is_pii_candidate is not None:
         col.is_pii_candidate = body.is_pii_candidate
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="dataset.column_updated",
+        resource_type="dataset_column",
+        resource_id=str(column_id),
+        details={"dataset_id": str(dataset_id), "column_name": col.name},
+        commit=False,
+    )
     db.commit()
     db.refresh(col)
     return DatasetColumnResponse.model_validate(col)
@@ -509,9 +627,7 @@ def compare_versions(
     ds = DatasetRepository(db).get_by_id(dataset_id, ctx.organization.id)
     if ds is None:
         raise NotFoundError("Dataset not found.")
-    return DatasetService(db, settings).compare_versions(
-        ds, from_version_id, to_version_id, ctx
-    )
+    return DatasetService(db, settings).compare_versions(ds, from_version_id, to_version_id, ctx)
 
 
 @router.post("/{dataset_id}/restore/{version_id}", response_model=DatasetVersionResponse)
@@ -526,6 +642,16 @@ def restore_dataset_version(
     if ds is None:
         raise NotFoundError("Dataset not found.")
     ver = DatasetService(db, settings).restore_version(ds, version_id, ctx)
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="dataset.version_restored",
+        resource_type="dataset",
+        resource_id=str(ds.id),
+        details={"restored_from_version_id": str(version_id), "new_version": ver.version_number},
+    )
     return DatasetVersionResponse.model_validate(ver)
 
 
@@ -556,7 +682,15 @@ def upsert_dataset_permission(
     ds = DatasetRepository(db).get_by_id(dataset_id, ctx.organization.id)
     if ds is None:
         raise NotFoundError("Dataset not found.")
-    perm = DatasetService(db, settings).set_permission(
-        ds, ctx, body.user_id, body.access_level
+    perm = DatasetService(db, settings).set_permission(ds, ctx, body.user_id, body.access_level)
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="dataset.permission_updated",
+        resource_type="dataset",
+        resource_id=str(ds.id),
+        details={"target_user_id": str(body.user_id), "access_level": body.access_level},
     )
     return DatasetPermissionResponse.model_validate(perm)
