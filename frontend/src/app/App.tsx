@@ -1,13 +1,64 @@
+import { Navigate, Route, Routes } from "react-router-dom";
+import { AppShell } from "@/components/AppShell";
+import { LoadingState } from "@/components/ui";
+import { AuthProvider, useAuth } from "@/features/auth/AuthContext";
+import { AuthPage } from "@/features/auth/AuthPage";
+import { DashboardPage } from "@/features/dashboard/DashboardPage";
+import { DatasetDetailPage } from "@/features/datasets/DatasetDetailPage";
+import { DatasetsPage } from "@/features/datasets/DatasetsPage";
+import { UploadPage } from "@/features/datasets/UploadPage";
+import {
+  AnalyticsPage,
+  CatalogPage,
+  QualityPage,
+  ValidationPage,
+} from "@/features/workspace/CoreWorkspacePages";
+import {
+  AdminPage,
+  IntelligencePage,
+  LineagePage,
+  PipelinesPage,
+  SettingsPage,
+  StoragePage,
+} from "@/features/workspace/EnterprisePages";
+
+function ProtectedRoutes() {
+  const { me, loading } = useAuth();
+  if (loading) return <LoadingState label="Checking session..." />;
+  if (!me) return <Navigate to="/login" replace />;
+
+  return (
+    <AppShell>
+      <Routes>
+        <Route path="/" element={<DashboardPage />} />
+        <Route path="/datasets" element={<DatasetsPage />} />
+        <Route path="/datasets/:id" element={<DatasetDetailPage />} />
+        <Route path="/upload" element={<UploadPage />} />
+        <Route path="/catalog" element={<CatalogPage />} />
+        <Route path="/validation" element={<ValidationPage />} />
+        <Route path="/quality" element={<QualityPage />} />
+        <Route path="/analytics" element={<AnalyticsPage />} />
+        <Route path="/pipelines" element={<PipelinesPage />} />
+        <Route path="/lineage" element={<LineagePage />} />
+        <Route path="/intelligence" element={<IntelligencePage />} />
+        <Route path="/admin" element={<AdminPage />} />
+        <Route path="/storage" element={<StoragePage />} />
+        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </AppShell>
+  );
+}
+
 export function App() {
   return (
-    <main className="min-h-screen flex items-center justify-center bg-background text-foreground p-6">
-      <div className="max-w-lg w-full rounded-lg border bg-card p-8 shadow-sm text-center space-y-3">
-        <h1 className="text-2xl font-bold tracking-tight">DataVault</h1>
-        <p className="text-sm text-muted-foreground">
-          Enterprise Data Management, Governance &amp; Analytics Platform
-        </p>
-      </div>
-    </main>
+    <AuthProvider>
+      <Routes>
+        <Route path="/login" element={<AuthPage defaultMode="login" />} />
+        <Route path="/register" element={<AuthPage defaultMode="register" />} />
+        <Route path="/*" element={<ProtectedRoutes />} />
+      </Routes>
+    </AuthProvider>
   );
 }
 
