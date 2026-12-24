@@ -117,3 +117,34 @@ class PipelineLog(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     details: Mapped[dict[str, object]] = mapped_column(PortableJSON, nullable=False, default=dict)
 
     run: Mapped[PipelineRun] = relationship(back_populates="logs")
+
+
+class ScheduledJob(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """Cron-based recurring job definition tied to a pipeline or maintenance task."""
+
+    __tablename__ = "scheduled_jobs"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    pipeline_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("pipelines.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    job_type: Mapped[str] = mapped_column(String(32), nullable=False, default="pipeline")
+    cron_expression: Mapped[str] = mapped_column(String(64), nullable=False)
+    timezone: Mapped[str] = mapped_column(String(64), nullable=False, default="UTC")
+    is_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    config: Mapped[dict[str, object]] = mapped_column(PortableJSON, nullable=False, default=dict)
