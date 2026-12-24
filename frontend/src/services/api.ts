@@ -117,3 +117,28 @@ export async function apiFetch<T>(
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
+
+export async function apiDownload(path: string, fallbackFilename: string): Promise<void> {
+  const headers = new Headers();
+  const access = tokenStore.getAccess();
+  const orgId = tokenStore.getOrgId();
+  if (access) headers.set("Authorization", `Bearer ${access}`);
+  if (orgId) headers.set("X-Organization-ID", orgId);
+
+  const res = await fetch(`${API_BASE}${path}`, { headers });
+  if (!res.ok) {
+    throw new ApiError(res.status, "download_failed", `Download failed (${res.status})`);
+  }
+  const blob = await res.blob();
+  const cd = res.headers.get("content-disposition") ?? "";
+  const match = /filename="([^"]+)"/.exec(cd);
+  const filename = match?.[1] ?? fallbackFilename;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
