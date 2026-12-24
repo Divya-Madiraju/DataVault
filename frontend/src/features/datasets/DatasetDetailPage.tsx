@@ -6,9 +6,12 @@ import { Tabs } from "@/components/Tabs";
 import { useToast } from "@/components/toastContext";
 import { Badge, Button, Card, EmptyState, ErrorState, LoadingState } from "@/components/ui";
 import { MetadataEditorTab, type EditableColumn } from "@/features/datasets/MetadataEditorTab";
+import { PermissionsTab } from "@/features/datasets/PermissionsTab";
+import { VersionHistoryTab, type VersionItem } from "@/features/datasets/VersionHistoryTab";
+import { useAuth } from "@/features/auth/AuthContext";
 import { apiDownload, apiFetch } from "@/services/api";
 import type { DatasetItem } from "@/types/api";
-import { formatBytes, formatDate } from "@/utils/format";
+import { formatBytes } from "@/utils/format";
 
 interface PreviewData {
   columns: string[];
@@ -20,20 +23,10 @@ interface SchemaData {
   schema_hash: string;
   columns: EditableColumn[];
 }
-interface VersionItem {
-  id: string;
-  version_number: number;
-  original_filename: string;
-  file_format: string;
-  file_size_bytes: number;
-  checksum_sha256: string;
-  row_count: number | null;
-  change_summary: string | null;
-  created_at: string;
-}
 
 export function DatasetDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const { hasPermission } = useAuth();
   const qc = useQueryClient();
   const { notify } = useToast();
   const [tab, setTab] = useState("preview");
@@ -143,6 +136,7 @@ export function DatasetDetailPage() {
             { id: "schema", label: "Schema" },
             { id: "metadata", label: "Metadata & Dictionary" },
             { id: "versions", label: "Versions" },
+            ...(hasPermission("dataset:share") ? [{ id: "permissions", label: "Sharing" }] : []),
           ]}
           active={tab}
           onChange={setTab}
@@ -228,36 +222,15 @@ export function DatasetDetailPage() {
         versionsQuery.isLoading ? (
           <LoadingState />
         ) : (
-          <Card className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs text-muted-foreground bg-muted/40">
-                  <th className="p-3">Version</th>
-                  <th className="p-3">File</th>
-                  <th className="p-3">Rows</th>
-                  <th className="p-3">Size</th>
-                  <th className="p-3">Checksum</th>
-                  <th className="p-3">Summary</th>
-                  <th className="p-3">Created</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(versionsQuery.data ?? []).map((v) => (
-                  <tr key={v.id} className="border-b last:border-0">
-                    <td className="p-3 font-semibold">v{v.version_number}</td>
-                    <td className="p-3 text-xs">{v.original_filename}</td>
-                    <td className="p-3 text-xs">{v.row_count?.toLocaleString() ?? "—"}</td>
-                    <td className="p-3 text-xs">{formatBytes(v.file_size_bytes)}</td>
-                    <td className="p-3 text-xs font-mono">{v.checksum_sha256.slice(0, 12)}…</td>
-                    <td className="p-3 text-xs text-muted-foreground">{v.change_summary || "—"}</td>
-                    <td className="p-3 text-xs text-muted-foreground">{formatDate(v.created_at)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Card>
+          <VersionHistoryTab
+            datasetId={ds.id}
+            currentVersion={ds.current_version}
+            versions={versionsQuery.data ?? []}
+          />
         )
       ) : null}
+
+      {tab === "permissions" ? <PermissionsTab datasetId={ds.id} /> : null}
     </div>
   );
 }
