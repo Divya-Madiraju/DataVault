@@ -13,6 +13,15 @@ from app.models.datasets import (
     Folder,
     Tag,
 )
+from app.models.governance import (
+    AnomalyResult,
+    AuditEvent,
+    DriftResult,
+    LineageEdge,
+    LineageNode,
+    Notification,
+    RetentionPolicy,
+)
 from app.models.identity import (
     Membership,
     Organization,
@@ -21,6 +30,7 @@ from app.models.identity import (
     RolePermission,
     User,
 )
+from app.models.pipelines import Pipeline, PipelineLog, PipelineRun, PipelineStep
 from app.models.validation import (
     QualityMetric,
     ValidationIssue,
@@ -31,6 +41,8 @@ from app.models.validation import (
 )
 
 __all__ = [
+    "AnomalyResult",
+    "AuditEvent",
     "Dataset",
     "DatasetColumn",
     "DatasetFavorite",
@@ -39,14 +51,23 @@ __all__ = [
     "DatasetSchema",
     "DatasetTag",
     "DatasetVersion",
+    "DriftResult",
     "Folder",
+    "LineageEdge",
+    "LineageNode",
     "Membership",
     "MfaMethod",
+    "Notification",
     "OneTimeToken",
     "Organization",
     "Permission",
+    "Pipeline",
+    "PipelineLog",
+    "PipelineRun",
+    "PipelineStep",
     "QualityMetric",
     "RefreshToken",
+    "RetentionPolicy",
     "Role",
     "RolePermission",
     "Tag",
