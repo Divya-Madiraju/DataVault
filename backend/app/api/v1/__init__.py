@@ -6,6 +6,7 @@ from app.api.v1.administration import router as admin_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.datasets import router as datasets_router
 from app.api.v1.users import orgs_router, users_router
+from app.api.v1.validation import router as validation_router
 
 api_v1_router = APIRouter()
 api_v1_router.include_router(auth_router)
@@ -13,3 +14,4 @@ api_v1_router.include_router(users_router)
 api_v1_router.include_router(orgs_router)
 api_v1_router.include_router(admin_router)
 api_v1_router.include_router(datasets_router)
+api_v1_router.include_router(validation_router)
