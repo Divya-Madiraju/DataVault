@@ -13,10 +13,11 @@ import { AnalyticsPage } from "@/features/analytics/AnalyticsPage";
 import { CatalogPage } from "@/features/catalog/CatalogPage";
 import { QualityPage } from "@/features/quality/QualityPage";
 import { ValidationPage } from "@/features/validation/ValidationPage";
+import { IntelligencePage } from "@/features/intelligence/IntelligencePage";
 import { LineagePage } from "@/features/lineage/LineagePage";
 import { PipelinesPage } from "@/features/pipelines/PipelinesPage";
 import { SettingsPage } from "@/features/settings/SettingsPage";
-import { AdminPage, IntelligencePage, StoragePage } from "@/features/workspace/EnterprisePages";
+import { AdminPage, StoragePage } from "@/features/workspace/EnterprisePages";
 
 function ProtectedRoutes() {
   const { me, loading } = useAuth();
