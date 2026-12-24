@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Badge, Button, Card, EmptyState, ErrorState, Input, LoadingState } from "@/components/ui";
-import { useAuth } from "@/features/auth/AuthContext";
 import { apiFetch } from "@/services/api";
 import type { DatasetItem, Paginated } from "@/types/api";
 import { formatBytes, formatDate } from "@/utils/format";
@@ -179,22 +178,6 @@ export function StoragePage() {
         <div className="h-3 rounded-full bg-muted overflow-hidden">
           <div className="h-full bg-primary transition-all" style={{ width: `${Math.min(100, d.storage_utilization_pct)}%` }} />
         </div>
-      </Card>
-    </div>
-  );
-}
-
-export function SettingsPage() {
-  const { me } = useAuth();
-  return (
-    <div className="space-y-5 max-w-xl">
-      <h1 className="text-2xl font-bold tracking-tight">Profile &amp; Security Settings</h1>
-      <Card className="p-5 space-y-2 text-sm">
-        <div><strong>Name:</strong> {me?.user.full_name}</div>
-        <div><strong>Email:</strong> {me?.user.email}</div>
-        <div><strong>Role:</strong> {me?.role}</div>
-        <div><strong>MFA Status:</strong> {me?.user.mfa_enabled ? "Enabled (TOTP)" : "Not enabled"}</div>
-        <div><strong>Permissions:</strong> {me?.permissions.length ?? 0} granted</div>
       </Card>
     </div>
   );
