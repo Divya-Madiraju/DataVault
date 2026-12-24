@@ -20,6 +20,7 @@ from app.schemas.auth import (
     UpdateUserRoleRequest,
 )
 from app.schemas.common import PaginatedResponse
+from app.services.audit import record_audit_event
 from app.services.rbac_seed import get_role_by_name, get_role_permission_codes
 
 router = APIRouter(prefix="/admin", tags=["administration"])
@@ -78,6 +79,17 @@ def invite_user(
     if mem_repo.get(user.id, ctx.organization.id) is not None:
         raise ConflictError("User is already a member of this organization.")
     mem = mem_repo.create(user.id, ctx.organization.id, role.id)
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="admin.member_invited",
+        resource_type="user",
+        resource_id=str(user.id),
+        details={"invited_email": body.email, "role": role.name},
+        commit=False,
+    )
     db.commit()
     return AdminUserResponse(
         id=user.id,
@@ -132,7 +144,23 @@ def update_user_role(
     if user is None:
         raise NotFoundError("User not found.")
 
+    previous_role_id = mem.role_id
     mem.role_id = role.id
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="admin.role_updated",
+        resource_type="user",
+        resource_id=str(user.id),
+        details={
+            "target_email": user.email,
+            "previous_role_id": str(previous_role_id),
+            "new_role": role.name,
+        },
+        commit=False,
+    )
     db.commit()
     return AdminUserResponse(
         id=user.id,
