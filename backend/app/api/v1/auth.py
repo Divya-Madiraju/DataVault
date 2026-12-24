@@ -112,6 +112,8 @@ def logout(
         session_id=ctx.session_id,
         refresh_token=body.refresh_token,
         all_sessions=body.all_sessions,
+        organization_id=ctx.organization.id,
+        actor_email=ctx.user.email,
     )
     return MessageResponse(message="Logged out successfully.")
 
@@ -266,5 +268,15 @@ def revoke_session(
     if sess.user_id != ctx.user.id:
         raise AuthorizationError("Cannot revoke another user's session.")
     repo.revoke_session(session_id)
-    db.commit()
+    from app.services.audit import record_audit_event
+
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="auth.session_revoked",
+        resource_type="session",
+        resource_id=str(session_id),
+    )
     return MessageResponse(message="Session revoked.")

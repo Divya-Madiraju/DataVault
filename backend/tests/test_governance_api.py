@@ -28,8 +28,9 @@ def test_audit_event_redacts_secrets_and_dashboard_computes_live_kpis(
     )
     logs = client.get("/api/v1/admin/audit-logs", headers=headers)
     assert logs.status_code == 200
-    assert logs.json()["total"] == 1
-    details = logs.json()["items"][0]["details"]
+    assert logs.json()["total"] == 2
+    login_event = next(e for e in logs.json()["items"] if e["action"] == "auth.login")
+    details = login_event["details"]
     assert details["password"] == "[REDACTED]"
     assert details["access_token"] == "[REDACTED]"
     assert details["browser"] == "Chrome"
