@@ -1,9 +1,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
-import { Download, History, ShieldCheck } from "lucide-react";
+import { Download, ShieldCheck } from "lucide-react";
+import { Tabs } from "@/components/Tabs";
+import { useToast } from "@/components/toastContext";
 import { Badge, Button, Card, EmptyState, ErrorState, LoadingState } from "@/components/ui";
-import { apiFetch } from "@/services/api";
+import { MetadataEditorTab, type EditableColumn } from "@/features/datasets/MetadataEditorTab";
+import { apiDownload, apiFetch } from "@/services/api";
 import type { DatasetItem } from "@/types/api";
 import { formatBytes, formatDate } from "@/utils/format";
 
@@ -13,18 +16,9 @@ interface PreviewData {
   total_rows: number | null;
   returned_rows: number;
 }
-interface SchemaColumn {
-  id: string;
-  name: string;
-  inferred_type: string;
-  nullable: boolean;
-  description: string | null;
-  is_pii_candidate: boolean;
-  sample_values: string[];
-}
 interface SchemaData {
   schema_hash: string;
-  columns: SchemaColumn[];
+  columns: EditableColumn[];
 }
 interface VersionItem {
   id: string;
@@ -41,7 +35,9 @@ interface VersionItem {
 export function DatasetDetailPage() {
   const { id } = useParams<{ id: string }>();
   const qc = useQueryClient();
-  const [tab, setTab] = useState<"preview" | "schema" | "versions">("preview");
+  const { notify } = useToast();
+  const [tab, setTab] = useState("preview");
+  const [exportFmt, setExportFmt] = useState("csv");
   const [message, setMessage] = useState<string | null>(null);
 
   const dsQuery = useQuery({
@@ -57,7 +53,7 @@ export function DatasetDetailPage() {
   const schemaQuery = useQuery({
     queryKey: ["dataset-schema", id],
     queryFn: () => apiFetch<SchemaData>(`/datasets/${id}/schema`),
-    enabled: Boolean(id) && tab === "schema",
+    enabled: Boolean(id) && (tab === "schema" || tab === "metadata"),
   });
   const versionsQuery = useQuery({
     queryKey: ["dataset-versions", id],
@@ -77,6 +73,15 @@ export function DatasetDetailPage() {
   const handleDownload = async () => {
     const link = await apiFetch<{ download_url: string }>(`/datasets/${id}/download-link`);
     window.open(link.download_url, "_blank", "noopener,noreferrer");
+  };
+
+  const handleExport = async () => {
+    try {
+      await apiDownload(`/datasets/${id}/export?fmt=${exportFmt}`, `dataset.${exportFmt}`);
+      notify(`Exported as ${exportFmt.toUpperCase()}.`, "success");
+    } catch (err) {
+      notify((err as Error).message, "error");
+    }
   };
 
   if (dsQuery.isLoading) return <LoadingState />;
@@ -103,10 +108,24 @@ export function DatasetDetailPage() {
             <span>Quality: {ds.quality_score !== null && ds.quality_score !== undefined ? `${ds.quality_score.toFixed(1)}%` : "—"}</span>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => validateMut.mutate()}>
             <ShieldCheck className="h-4 w-4" />
             Validate
+          </Button>
+          <select
+            aria-label="Export format"
+            className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+            value={exportFmt}
+            onChange={(e) => setExportFmt(e.target.value)}
+          >
+            <option value="csv">CSV</option>
+            <option value="json">JSON</option>
+            <option value="jsonl">JSONL</option>
+            <option value="xlsx">XLSX</option>
+          </select>
+          <Button variant="outline" size="sm" onClick={() => void handleExport()}>
+            Export
           </Button>
           <Button size="sm" onClick={handleDownload}>
             <Download className="h-4 w-4" />
@@ -117,19 +136,19 @@ export function DatasetDetailPage() {
 
       {message ? <div className="rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 px-3 py-2 text-xs">{message}</div> : null}
 
-      <div className="flex gap-2 border-b pb-2">
-        {(["preview", "schema", "versions"] as const).map((t) => (
-          <Button
-            key={t}
-            size="sm"
-            variant={tab === t ? "primary" : "ghost"}
-            onClick={() => setTab(t)}
-          >
-            {t === "versions" ? <History className="h-3.5 w-3.5" /> : null}
-            {t[0].toUpperCase() + t.slice(1)}
-          </Button>
-        ))}
-        <Link to="/analytics" className="ml-auto">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Tabs
+          items={[
+            { id: "preview", label: "Preview" },
+            { id: "schema", label: "Schema" },
+            { id: "metadata", label: "Metadata & Dictionary" },
+            { id: "versions", label: "Versions" },
+          ]}
+          active={tab}
+          onChange={setTab}
+          className="flex-1"
+        />
+        <Link to="/analytics">
           <Button size="sm" variant="outline">Open in Analytics</Button>
         </Link>
       </div>
@@ -199,6 +218,10 @@ export function DatasetDetailPage() {
             </table>
           </Card>
         )
+      ) : null}
+
+      {tab === "metadata" ? (
+        <MetadataEditorTab dataset={ds} columns={schemaQuery.data?.columns ?? []} />
       ) : null}
 
       {tab === "versions" ? (
