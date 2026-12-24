@@ -27,6 +27,7 @@ from app.models.validation import (
 )
 from app.processing.readers import iter_dataframe_chunks_from_bytes, load_dataframe_from_bytes
 from app.repositories.datasets import DatasetRepository
+from app.schemas.common import MessageResponse
 from app.schemas.validation import (
     CreateProfileRequest,
     QualityMetricResponse,
@@ -35,6 +36,7 @@ from app.schemas.validation import (
     ValidationProfileResponse,
     ValidationRunResponse,
 )
+from app.services.audit import record_audit_event
 from app.services.datasets import DatasetService
 from app.storage.factory import get_storage_backend
 from app.validation.engine import RuleSpec, validate_chunks
@@ -97,6 +99,91 @@ def create_profile(
         select(ValidationProfile)
         .options(joinedload(ValidationProfile.rules))
         .where(ValidationProfile.id == profile.id)
+    )
+    return ValidationProfileResponse.model_validate(loaded)
+
+
+@router.delete("/validation/profiles/{profile_id}", response_model=MessageResponse)
+def delete_profile(
+    profile_id: uuid.UUID,
+    ctx: AuthContext = Depends(require_permissions(PermissionCode.VALIDATION_CONFIGURE)),
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Delete a validation profile and its rules inside the caller's organization."""
+    profile = db.scalar(
+        select(ValidationProfile).where(
+            ValidationProfile.id == profile_id,
+            ValidationProfile.organization_id == ctx.organization.id,
+        )
+    )
+    if profile is None:
+        raise NotFoundError("Validation profile not found.")
+    name = profile.name
+    db.delete(profile)
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="validation.profile_deleted",
+        resource_type="validation_profile",
+        resource_id=str(profile_id),
+        details={"name": name},
+        commit=False,
+    )
+    db.commit()
+    return MessageResponse(message="Validation profile deleted.")
+
+
+@router.post(
+    "/validation/profiles/{profile_id}/clone",
+    response_model=ValidationProfileResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def clone_profile(
+    profile_id: uuid.UUID,
+    name: str = Query(min_length=1, max_length=160),
+    ctx: AuthContext = Depends(require_permissions(PermissionCode.VALIDATION_CONFIGURE)),
+    db: Session = Depends(get_db),
+) -> ValidationProfileResponse:
+    """Clone an existing validation profile and all of its rules."""
+    src = db.scalar(
+        select(ValidationProfile)
+        .options(joinedload(ValidationProfile.rules))
+        .where(
+            ValidationProfile.id == profile_id,
+            ValidationProfile.organization_id == ctx.organization.id,
+        )
+    )
+    if src is None:
+        raise NotFoundError("Validation profile not found.")
+    cloned = ValidationProfile(
+        organization_id=ctx.organization.id,
+        name=name.strip(),
+        description=src.description,
+        is_template=False,
+        created_by_id=ctx.user.id,
+    )
+    db.add(cloned)
+    db.flush()
+    for r in src.rules:
+        db.add(
+            ValidationRule(
+                profile_id=cloned.id,
+                organization_id=ctx.organization.id,
+                name=r.name,
+                rule_type=r.rule_type,
+                column_name=r.column_name,
+                severity=r.severity,
+                parameters=dict(r.parameters or {}),
+                is_active=r.is_active,
+            )
+        )
+    db.commit()
+    loaded = db.scalar(
+        select(ValidationProfile)
+        .options(joinedload(ValidationProfile.rules))
+        .where(ValidationProfile.id == cloned.id)
     )
     return ValidationProfileResponse.model_validate(loaded)
 
@@ -446,3 +533,51 @@ def get_quality_history(
         .limit(limit)
     ).all()
     return [QualityMetricResponse.model_validate(r) for r in rows]
+
+
+@router.get("/quality/overview", response_model=dict)
+def get_quality_overview(
+    ctx: AuthContext = Depends(require_permissions(PermissionCode.DATASET_VIEW)),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """Return org-wide average scores across all 7 data quality dimensions."""
+    metrics = db.scalars(
+        select(QualityMetric)
+        .where(QualityMetric.organization_id == ctx.organization.id)
+        .order_by(QualityMetric.created_at.desc())
+    ).all()
+    latest_by_ds: dict[uuid.UUID, QualityMetric] = {}
+    for m in metrics:
+        if m.dataset_id not in latest_by_ds:
+            latest_by_ds[m.dataset_id] = m
+
+    if not latest_by_ds:
+        return {
+            "measured_datasets": 0,
+            "averages": {},
+            "accuracy_disclosure": (
+                "Semantic accuracy cannot be measured without a verified ground-truth reference; "
+                "accuracy_proxy reflects only measurable structural/range validity proxies."
+            ),
+        }
+
+    vals = list(latest_by_ds.values())
+    dims = (
+        "overall_score",
+        "completeness",
+        "uniqueness",
+        "validity",
+        "consistency",
+        "accuracy_proxy",
+        "timeliness",
+        "schema_conformity",
+    )
+    averages = {d: round(sum(float(getattr(v, d)) for v in vals) / len(vals), 2) for d in dims}
+    return {
+        "measured_datasets": len(vals),
+        "averages": averages,
+        "accuracy_disclosure": (
+            "Semantic accuracy cannot be measured without a verified ground-truth reference; "
+            "accuracy_proxy reflects only measurable structural/range validity proxies."
+        ),
+    }
