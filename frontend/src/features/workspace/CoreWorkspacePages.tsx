@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Badge, Card, LoadingState } from "@/components/ui";
+import { Card, LoadingState } from "@/components/ui";
 import { apiFetch } from "@/services/api";
 import type { DatasetItem, Paginated } from "@/types/api";
 
@@ -55,43 +54,6 @@ export function AnalyticsPage() {
           })}
         </div>
       ) : null}
-    </div>
-  );
-}
-
-export function QualityPage() {
-  const dsQuery = useQuery({ queryKey: ["datasets-quality"], queryFn: () => apiFetch<Paginated<DatasetItem>>("/datasets?page_size=50") });
-  return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Data Quality Dashboard</h1>
-        <p className="text-sm text-muted-foreground">
-          Tracks measurable quality dimensions (completeness, uniqueness, validity, consistency, schema conformity, timeliness).
-          Semantic accuracy requires an external reference standard.
-        </p>
-      </div>
-      <Card className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b text-left text-xs text-muted-foreground bg-muted/40">
-              <th className="p-3">Dataset</th>
-              <th className="p-3">Status</th>
-              <th className="p-3">Overall Score</th>
-              <th className="p-3">Rows</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(dsQuery.data?.items ?? []).map((ds) => (
-              <tr key={ds.id} className="border-b last:border-0">
-                <td className="p-3 font-medium"><Link to={`/datasets/${ds.id}`} className="text-primary hover:underline">{ds.name}</Link></td>
-                <td className="p-3"><Badge tone={ds.validation_status === "passed" ? "success" : ds.validation_status === "failed" ? "danger" : "default"}>{ds.validation_status}</Badge></td>
-                <td className="p-3">{ds.quality_score !== null && ds.quality_score !== undefined ? `${ds.quality_score.toFixed(1)}%` : "Not evaluated"}</td>
-                <td className="p-3 text-xs">{ds.row_count?.toLocaleString() ?? "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Card>
     </div>
   );
 }
