@@ -121,6 +121,67 @@ def run_drift_detection(
     return res
 
 
+@router.get("/datasets/{dataset_id}/anomalies/history", response_model=list[dict[str, Any]])
+def list_anomaly_history(
+    dataset_id: uuid.UUID,
+    limit: int = Query(default=20, ge=1, le=100),
+    ctx: AuthContext = Depends(require_permissions(PermissionCode.INTELLIGENCE_USE)),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """List persisted anomaly detection runs for a dataset."""
+    rows = db.scalars(
+        select(AnomalyResult)
+        .where(
+            AnomalyResult.dataset_id == dataset_id,
+            AnomalyResult.organization_id == ctx.organization.id,
+        )
+        .order_by(AnomalyResult.created_at.desc())
+        .limit(limit)
+    ).all()
+    return [
+        {
+            "id": str(r.id),
+            "method": r.method,
+            "anomaly_count": r.anomaly_count,
+            "total_rows": r.total_rows,
+            "created_at": r.created_at.isoformat(),
+            "elapsed_ms": r.payload.get("elapsed_ms"),
+            "anomaly_rate_pct": r.payload.get("anomaly_rate_pct"),
+        }
+        for r in rows
+    ]
+
+
+@router.get("/datasets/{dataset_id}/drift/history", response_model=list[dict[str, Any]])
+def list_drift_history(
+    dataset_id: uuid.UUID,
+    limit: int = Query(default=20, ge=1, le=100),
+    ctx: AuthContext = Depends(require_permissions(PermissionCode.INTELLIGENCE_USE)),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """List persisted dataset drift comparison runs."""
+    rows = db.scalars(
+        select(DriftResult)
+        .where(
+            DriftResult.dataset_id == dataset_id,
+            DriftResult.organization_id == ctx.organization.id,
+        )
+        .order_by(DriftResult.created_at.desc())
+        .limit(limit)
+    ).all()
+    return [
+        {
+            "id": str(r.id),
+            "baseline_version_id": str(r.baseline_version_id),
+            "current_version_id": str(r.current_version_id),
+            "drift_detected": r.drift_detected,
+            "created_at": r.created_at.isoformat(),
+            "schema_drift": r.payload.get("schema_drift", {}),
+        }
+        for r in rows
+    ]
+
+
 @router.get("/datasets/{dataset_id}/recommendations", response_model=dict[str, Any])
 def get_smart_recommendations(
     dataset_id: uuid.UUID,
