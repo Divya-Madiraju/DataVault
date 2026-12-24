@@ -37,6 +37,9 @@ ignore = [
     "S107",
 ]
 
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["S101", "S105", "S106", "S107", "S311", "T20"]
 "alembic/**/*.py" = ["I001", "E501"]

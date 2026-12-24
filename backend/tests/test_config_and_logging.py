@@ -4,6 +4,7 @@ import json
 import logging
 
 import pytest
+
 from app.core.config import Settings, validate_production_settings
 from app.core.logging import JsonLogFormatter, redact_sensitive, request_id_ctx
 
