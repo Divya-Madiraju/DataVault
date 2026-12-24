@@ -1,5 +1,6 @@
 """SQLAlchemy ORM models package for DataVault."""
 
+from app.models.auth import MfaMethod, OneTimeToken, RefreshToken, UserSession
 from app.models.identity import (
     Membership,
     Organization,
@@ -11,9 +12,13 @@ from app.models.identity import (
 
 __all__ = [
     "Membership",
+    "MfaMethod",
+    "OneTimeToken",
     "Organization",
     "Permission",
+    "RefreshToken",
     "Role",
     "RolePermission",
     "User",
+    "UserSession",
 ]
