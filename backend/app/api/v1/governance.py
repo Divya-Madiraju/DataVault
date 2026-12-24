@@ -130,6 +130,21 @@ def upsert_retention_policy(
         existing.retention_days = body.retention_days
         existing.auto_purge = body.auto_purge
         existing.max_exports_per_day = body.max_exports_per_day
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="governance.retention_policy_upserted",
+        resource_type="retention_policy",
+        resource_id=body.classification.lower(),
+        details={
+            "retention_days": body.retention_days,
+            "auto_purge": body.auto_purge,
+            "max_exports_per_day": body.max_exports_per_day,
+        },
+        commit=False,
+    )
     db.commit()
     db.refresh(existing)
     return {

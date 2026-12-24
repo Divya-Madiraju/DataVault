@@ -20,6 +20,7 @@ from app.models.pipelines import Pipeline, PipelineLog, PipelineRun, PipelineSte
 from app.processing.readers import load_dataframe_from_bytes
 from app.processing.transforms import apply_transformation, validate_dag_order
 from app.repositories.datasets import DatasetRepository
+from app.services.audit import record_audit_event
 from app.services.datasets import DatasetService
 from app.storage.factory import get_storage_backend
 
@@ -169,6 +170,17 @@ def create_pipeline(
                 depends_on=s.depends_on,
             )
         )
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="pipeline.created",
+        resource_type="pipeline",
+        resource_id=str(pipeline.id),
+        details={"name": pipeline.name, "step_count": len(body.steps)},
+        commit=False,
+    )
     db.commit()
     loaded = db.scalar(
         select(Pipeline).options(joinedload(Pipeline.steps)).where(Pipeline.id == pipeline.id)
@@ -299,6 +311,23 @@ def run_pipeline(
         run.finished_at = utcnow()
         db.add(PipelineLog(run_id=run.id, level="ERROR", message=f"Pipeline failed: {exc}"))
 
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="pipeline.executed",
+        resource_type="pipeline_run",
+        resource_id=str(run.id),
+        outcome="success" if run.status == "completed" else "failure",
+        details={
+            "pipeline_id": str(pipeline.id),
+            "status": run.status,
+            "rows_input": run.rows_input,
+            "rows_output": run.rows_output,
+        },
+        commit=False,
+    )
     db.commit()
     loaded = db.scalar(
         select(PipelineRun).options(joinedload(PipelineRun.logs)).where(PipelineRun.id == run.id)
@@ -348,5 +377,15 @@ def cancel_pipeline_run(
     run.cancel_requested = True
     run.status = "cancelled"
     run.finished_at = utcnow()
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="pipeline.cancelled",
+        resource_type="pipeline_run",
+        resource_id=str(run.id),
+        commit=False,
+    )
     db.commit()
     return PipelineRunResponse.model_validate(run)
