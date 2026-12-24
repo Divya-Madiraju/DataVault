@@ -9,9 +9,9 @@ import { DashboardPage } from "@/features/dashboard/DashboardPage";
 import { DatasetDetailPage } from "@/features/datasets/DatasetDetailPage";
 import { DatasetsPage } from "@/features/datasets/DatasetsPage";
 import { UploadPage } from "@/features/datasets/UploadPage";
+import { CatalogPage } from "@/features/catalog/CatalogPage";
 import {
   AnalyticsPage,
-  CatalogPage,
   QualityPage,
   ValidationPage,
 } from "@/features/workspace/CoreWorkspacePages";

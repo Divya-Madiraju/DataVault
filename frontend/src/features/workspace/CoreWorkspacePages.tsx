@@ -2,63 +2,9 @@ import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Badge, Button, Card, EmptyState, ErrorState, Input, LoadingState } from "@/components/ui";
+import { Badge, Button, Card, ErrorState, LoadingState } from "@/components/ui";
 import { apiFetch } from "@/services/api";
 import type { DatasetItem, Paginated } from "@/types/api";
-import { formatBytes } from "@/utils/format";
-
-export function CatalogPage() {
-  const [q, setQ] = useState("");
-  const [mode, setMode] = useState("all");
-  const query = useQuery({
-    queryKey: ["catalog", q, mode],
-    queryFn: () => {
-      const p = new URLSearchParams({ mode, page_size: "30" });
-      if (q.trim()) p.set("q", q.trim());
-      return apiFetch<Paginated<DatasetItem>>(`/catalog/search?${p.toString()}`);
-    },
-  });
-  return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Data Catalog</h1>
-        <p className="text-sm text-muted-foreground">Discover datasets by name, description, tag, or column dictionary.</p>
-      </div>
-      <Card className="p-4 flex flex-wrap gap-3">
-        <Input className="flex-1 min-w-[220px]" placeholder="Search datasets or column names..." value={q} onChange={(e) => setQ(e.target.value)} />
-        <select className="h-9 rounded-md border border-input bg-background px-3 text-sm" value={mode} onChange={(e) => setMode(e.target.value)}>
-          <option value="all">All</option>
-          <option value="recent">Recently Accessed</option>
-          <option value="popular">Most Popular</option>
-          <option value="favorites">Favorites</option>
-        </select>
-      </Card>
-      {query.isLoading ? <LoadingState /> : !query.data?.items.length ? (
-        <EmptyState title="No catalog matches" description="Upload datasets or adjust your search query." />
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {query.data.items.map((ds) => (
-            <Card key={ds.id} className="p-4 space-y-2">
-              <div className="flex items-start justify-between gap-2">
-                <Link to={`/datasets/${ds.id}`} className="font-semibold text-primary hover:underline">{ds.name}</Link>
-                <Badge tone="info">{ds.file_format.toUpperCase()}</Badge>
-              </div>
-              <p className="text-xs text-muted-foreground line-clamp-2">{ds.description || "No description"}</p>
-              <div className="flex flex-wrap gap-1.5">
-                {ds.is_synthetic ? <Badge tone="warning">Synthetic</Badge> : null}
-                {ds.tags.map((t) => <Badge key={t}>{t}</Badge>)}
-              </div>
-              <div className="text-[11px] text-muted-foreground pt-1 flex justify-between">
-                <span>{ds.row_count?.toLocaleString() ?? "—"} rows</span>
-                <span>{formatBytes(ds.file_size_bytes)}</span>
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 export function ValidationPage() {
   const dsQuery = useQuery({ queryKey: ["datasets-all"], queryFn: () => apiFetch<Paginated<DatasetItem>>("/datasets?page_size=50") });
