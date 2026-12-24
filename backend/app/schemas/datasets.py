@@ -17,6 +17,12 @@ class CreateFolderRequest(BaseModel):
     parent_id: uuid.UUID | None = None
 
 
+class UpdateFolderRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    parent_id: uuid.UUID | None = None
+
+
 class FolderResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
