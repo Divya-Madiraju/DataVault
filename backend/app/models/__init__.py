@@ -21,6 +21,14 @@ from app.models.identity import (
     RolePermission,
     User,
 )
+from app.models.validation import (
+    QualityMetric,
+    ValidationIssue,
+    ValidationProfile,
+    ValidationResult,
+    ValidationRule,
+    ValidationRun,
+)
 
 __all__ = [
     "Dataset",
@@ -37,10 +45,16 @@ __all__ = [
     "OneTimeToken",
     "Organization",
     "Permission",
+    "QualityMetric",
     "RefreshToken",
     "Role",
     "RolePermission",
     "Tag",
     "User",
     "UserSession",
+    "ValidationIssue",
+    "ValidationProfile",
+    "ValidationResult",
+    "ValidationRule",
+    "ValidationRun",
 ]
