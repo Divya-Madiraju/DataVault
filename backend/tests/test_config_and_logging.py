@@ -17,7 +17,11 @@ def test_cors_origin_list_parses_csv() -> None:
 
 @pytest.mark.unit
 def test_production_settings_rejects_default_secret() -> None:
-    s = Settings(app_env="production", encryption_key="k" * 32)
+    s = Settings(
+        app_env="production",
+        secret_key="dev-only-insecure-secret-key-change-in-production-32bytes",
+        encryption_key="k" * 32,
+    )
     with pytest.raises(ValueError, match="SECRET_KEY"):
         validate_production_settings(s)
 
