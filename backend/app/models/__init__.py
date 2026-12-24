@@ -30,7 +30,7 @@ from app.models.identity import (
     RolePermission,
     User,
 )
-from app.models.pipelines import Pipeline, PipelineLog, PipelineRun, PipelineStep
+from app.models.pipelines import Pipeline, PipelineLog, PipelineRun, PipelineStep, ScheduledJob
 from app.models.validation import (
     QualityMetric,
     ValidationIssue,
@@ -70,6 +70,7 @@ __all__ = [
     "RetentionPolicy",
     "Role",
     "RolePermission",
+    "ScheduledJob",
     "Tag",
     "User",
     "UserSession",
