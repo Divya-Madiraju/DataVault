@@ -10,11 +10,8 @@ import { DatasetDetailPage } from "@/features/datasets/DatasetDetailPage";
 import { DatasetsPage } from "@/features/datasets/DatasetsPage";
 import { UploadPage } from "@/features/datasets/UploadPage";
 import { CatalogPage } from "@/features/catalog/CatalogPage";
-import {
-  AnalyticsPage,
-  QualityPage,
-  ValidationPage,
-} from "@/features/workspace/CoreWorkspacePages";
+import { ValidationPage } from "@/features/validation/ValidationPage";
+import { AnalyticsPage, QualityPage } from "@/features/workspace/CoreWorkspacePages";
 import { SettingsPage } from "@/features/settings/SettingsPage";
 import {
   AdminPage,
