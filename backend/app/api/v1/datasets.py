@@ -24,7 +24,7 @@ from app.dependencies.auth import (
     get_auth_context,
     require_permissions,
 )
-from app.models.datasets import Folder
+from app.models.datasets import Dataset, Folder
 from app.processing.exporters import export_dataframe, safe_export_filename
 from app.processing.readers import load_dataframe_from_bytes
 from app.repositories.datasets import DatasetRepository
@@ -46,6 +46,7 @@ from app.schemas.datasets import (
     TagResponse,
     UpdateColumnMetadataRequest,
     UpdateDatasetRequest,
+    UpdateFolderRequest,
 )
 from app.services.audit import record_audit_event
 from app.services.datasets import DatasetService
@@ -93,6 +94,96 @@ def create_folder(
         raise ConflictError("Folder with this name already exists in parent.") from exc
     db.refresh(folder)
     return FolderResponse.model_validate(folder)
+
+
+@router.patch("/folders/{folder_id}", response_model=FolderResponse)
+def update_folder(
+    folder_id: uuid.UUID,
+    body: UpdateFolderRequest,
+    ctx: AuthContext = Depends(require_permissions(PermissionCode.DATASET_MODIFY)),
+    db: Session = Depends(get_db),
+) -> FolderResponse:
+    """Rename or reparent a folder while preventing ancestor cycles."""
+    folder = db.get(Folder, folder_id)
+    if folder is None or folder.organization_id != ctx.organization.id:
+        raise NotFoundError("Folder not found.")
+    if "parent_id" in body.model_fields_set and body.parent_id is not None:
+        if body.parent_id == folder.id:
+            raise BadRequestError("A folder cannot be its own parent.")
+        cursor_id: uuid.UUID | None = body.parent_id
+        seen: set[uuid.UUID] = {folder.id}
+        while cursor_id is not None:
+            if cursor_id in seen:
+                raise BadRequestError("Folder reparenting would create a cycle.")
+            seen.add(cursor_id)
+            parent = db.get(Folder, cursor_id)
+            if parent is None or parent.organization_id != ctx.organization.id:
+                raise NotFoundError("Parent folder not found.")
+            cursor_id = parent.parent_id
+        folder.parent_id = body.parent_id
+    elif "parent_id" in body.model_fields_set:
+        folder.parent_id = None
+    if body.name is not None:
+        folder.name = body.name.strip()
+    if "description" in body.model_fields_set:
+        folder.description = body.description
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="folder.updated",
+        resource_type="folder",
+        resource_id=str(folder.id),
+        details={"fields": sorted(body.model_fields_set)},
+        commit=False,
+    )
+    try:
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise ConflictError("Folder with this name already exists in parent.") from exc
+    db.refresh(folder)
+    return FolderResponse.model_validate(folder)
+
+
+@router.delete("/folders/{folder_id}", response_model=MessageResponse)
+def delete_folder(
+    folder_id: uuid.UUID,
+    ctx: AuthContext = Depends(require_permissions(PermissionCode.DATASET_DELETE)),
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Delete a folder and detach child datasets/subfolders without deleting data."""
+    folder = db.get(Folder, folder_id)
+    if folder is None or folder.organization_id != ctx.organization.id:
+        raise NotFoundError("Folder not found.")
+    from sqlalchemy import update
+
+    db.execute(
+        update(Dataset)
+        .where(Dataset.folder_id == folder_id, Dataset.organization_id == ctx.organization.id)
+        .values(folder_id=None)
+    )
+    db.execute(
+        update(Folder)
+        .where(Folder.parent_id == folder_id, Folder.organization_id == ctx.organization.id)
+        .values(parent_id=folder.parent_id)
+    )
+    name = folder.name
+    db.delete(folder)
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="folder.deleted",
+        resource_type="folder",
+        resource_id=str(folder_id),
+        details={"name": name},
+        commit=False,
+    )
+    db.commit()
+    return MessageResponse(message="Folder deleted; datasets moved to root.")
 
 
 @router.get("/tags", response_model=list[TagResponse])
