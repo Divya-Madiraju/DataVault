@@ -50,6 +50,43 @@ interface VersionOption {
   original_filename: string;
 }
 
+interface NumericDriftRow {
+  column: string;
+  ks_statistic: number;
+  ks_p_value: number;
+  psi: number;
+  baseline_mean: number;
+  current_mean: number;
+  drift_detected: boolean;
+}
+
+interface CategoricalDriftRow {
+  column: string;
+  js_distance: number;
+  drift_detected: boolean;
+}
+
+interface DriftReportResponse {
+  drift_detected: boolean;
+  schema_drift: { added_columns: string[]; removed_columns: string[] };
+  numeric_drift: NumericDriftRow[];
+  categorical_drift: CategoricalDriftRow[];
+  thresholds?: { ks_alpha: number; psi_threshold: number; js_threshold: number };
+}
+
+interface RecommendationResponse {
+  candidate_identifiers: string[];
+  date_columns: string[];
+  sensitive_columns: Array<{ column: string; reason: string }>;
+  recommendations: Array<{
+    category: string;
+    severity: string;
+    column: string;
+    suggestion: string;
+  }>;
+  limitations?: string;
+}
+
 export function IntelligencePage() {
   const { notify } = useToast();
   const [tab, setTab] = useState("anomalies");
@@ -85,7 +122,7 @@ export function IntelligencePage() {
 
   const recQuery = useQuery({
     queryKey: ["ml-recommendations", selectedId],
-    queryFn: () => apiFetch<Record<string, unknown>>(`/intelligence/datasets/${selectedId}/recommendations`),
+    queryFn: () => apiFetch<RecommendationResponse>(`/intelligence/datasets/${selectedId}/recommendations`),
     enabled: Boolean(selectedId) && tab === "recommendations",
   });
 
@@ -104,7 +141,7 @@ export function IntelligencePage() {
 
   const driftMut = useMutation({
     mutationFn: () =>
-      apiFetch<Record<string, unknown>>(`/intelligence/datasets/${selectedId}/drift`, {
+      apiFetch<DriftReportResponse>(`/intelligence/datasets/${selectedId}/drift`, {
         method: "POST",
         body: JSON.stringify({ baseline_version_id: baseVerId, current_version_id: currVerId }),
       }),
@@ -289,9 +326,108 @@ export function IntelligencePage() {
 
           {driftMut.error ? <ErrorState message={(driftMut.error as Error).message} /> : null}
           {driftMut.data ? (
-            <Card className="p-4 text-xs font-mono overflow-x-auto">
-              <pre>{JSON.stringify(driftMut.data, null, 2)}</pre>
-            </Card>
+            <div className="space-y-4">
+              <Card className="p-4 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-semibold">Drift Summary</span>
+                    <Badge tone={driftMut.data.drift_detected ? "danger" : "success"}>
+                      {driftMut.data.drift_detected ? "Drift Detected" : "No Significant Drift"}
+                    </Badge>
+                  </div>
+                  {driftMut.data.thresholds ? (
+                    <span className="text-muted-foreground font-mono">
+                      KS alpha &lt; {driftMut.data.thresholds.ks_alpha} • PSI &ge; {driftMut.data.thresholds.psi_threshold} • JS &ge; {driftMut.data.thresholds.js_threshold}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="space-y-1">
+                  <div className="font-medium">Schema Drift</div>
+                  {driftMut.data.schema_drift.added_columns.length === 0 &&
+                  driftMut.data.schema_drift.removed_columns.length === 0 ? (
+                    <p className="text-muted-foreground">No schema additions or removals.</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {driftMut.data.schema_drift.added_columns.map((c) => (
+                        <Badge key={`add-${c}`} tone="success">
+                          + {c}
+                        </Badge>
+                      ))}
+                      {driftMut.data.schema_drift.removed_columns.map((c) => (
+                        <Badge key={`rem-${c}`} tone="danger">
+                          - {c}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </Card>
+
+              {driftMut.data.numeric_drift.length > 0 ? (
+                <Card className="p-4 space-y-2 overflow-x-auto">
+                  <h2 className="text-sm font-semibold">Numeric Distribution Drift (KS &amp; PSI)</h2>
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b text-left text-muted-foreground">
+                        <th className="py-2 pr-3">Column</th>
+                        <th className="py-2 pr-3">KS Stat</th>
+                        <th className="py-2 pr-3">p-value</th>
+                        <th className="py-2 pr-3">PSI</th>
+                        <th className="py-2 pr-3">Mean Shift</th>
+                        <th className="py-2">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {driftMut.data.numeric_drift.map((row) => (
+                        <tr key={row.column} className="border-b last:border-0">
+                          <td className="py-2 pr-3 font-mono font-medium">{row.column}</td>
+                          <td className="py-2 pr-3 font-mono">{row.ks_statistic}</td>
+                          <td className="py-2 pr-3 font-mono">{row.ks_p_value}</td>
+                          <td className="py-2 pr-3 font-mono">{row.psi}</td>
+                          <td className="py-2 pr-3 font-mono">
+                            {row.baseline_mean} → {row.current_mean}
+                          </td>
+                          <td className="py-2">
+                            <Badge tone={row.drift_detected ? "danger" : "success"}>
+                              {row.drift_detected ? "Drifted" : "Stable"}
+                            </Badge>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </Card>
+              ) : null}
+
+              {driftMut.data.categorical_drift.length > 0 ? (
+                <Card className="p-4 space-y-2 overflow-x-auto">
+                  <h2 className="text-sm font-semibold">Categorical Drift (Jensen-Shannon Distance)</h2>
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b text-left text-muted-foreground">
+                        <th className="py-2 pr-3">Column</th>
+                        <th className="py-2 pr-3">JS Distance</th>
+                        <th className="py-2">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {driftMut.data.categorical_drift.map((row) => (
+                        <tr key={row.column} className="border-b last:border-0">
+                          <td className="py-2 pr-3 font-mono font-medium">{row.column}</td>
+                          <td className="py-2 pr-3 font-mono">{row.js_distance}</td>
+                          <td className="py-2">
+                            <Badge tone={row.drift_detected ? "danger" : "success"}>
+                              {row.drift_detected ? "Drifted" : "Stable"}
+                            </Badge>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </Card>
+              ) : null}
+            </div>
           ) : null}
           {selectedId && driftHistQuery.data?.length ? (
             <Card className="p-4 space-y-2 text-xs">
@@ -318,9 +454,92 @@ export function IntelligencePage() {
         ) : recQuery.isLoading ? (
           <LoadingState />
         ) : recQuery.data ? (
-          <Card className="p-4 text-xs font-mono overflow-x-auto">
-            <pre>{JSON.stringify(recQuery.data, null, 2)}</pre>
-          </Card>
+          <div className="space-y-4">
+            <Card className="p-4 space-y-3 text-xs">
+              <h2 className="text-sm font-semibold">Structural &amp; Sensitive Column Profiling</h2>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
+                  <div className="font-medium text-muted-foreground mb-1">Candidate Identifiers</div>
+                  {recQuery.data.candidate_identifiers.length ? (
+                    <div className="flex flex-wrap gap-1">
+                      {recQuery.data.candidate_identifiers.map((col) => (
+                        <Badge key={col} tone="info">
+                          {col}
+                        </Badge>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground">None inferred</span>
+                  )}
+                </div>
+                <div>
+                  <div className="font-medium text-muted-foreground mb-1">Date / Timestamp Columns</div>
+                  {recQuery.data.date_columns.length ? (
+                    <div className="flex flex-wrap gap-1">
+                      {recQuery.data.date_columns.map((col) => (
+                        <Badge key={col} tone="info">
+                          {col}
+                        </Badge>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground">None detected</span>
+                  )}
+                </div>
+                <div>
+                  <div className="font-medium text-muted-foreground mb-1">Potential PII Candidates</div>
+                  {recQuery.data.sensitive_columns.length ? (
+                    <div className="flex flex-wrap gap-1">
+                      {recQuery.data.sensitive_columns.map((item) => (
+                        <Badge key={item.column} tone="warning">
+                          {item.column} ({item.reason})
+                        </Badge>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground">No PII patterns detected</span>
+                  )}
+                </div>
+              </div>
+              {recQuery.data.limitations ? (
+                <p className="text-muted-foreground border-t pt-2">{recQuery.data.limitations}</p>
+              ) : null}
+            </Card>
+
+            <Card className="p-4 space-y-2 overflow-x-auto">
+              <h2 className="text-sm font-semibold">Quality &amp; Normalization Recommendations</h2>
+              {!recQuery.data.recommendations.length ? (
+                <p className="text-xs text-muted-foreground">No issues flagged requiring rule additions.</p>
+              ) : (
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b text-left text-muted-foreground">
+                      <th className="py-2 pr-3">Column</th>
+                      <th className="py-2 pr-3">Category</th>
+                      <th className="py-2 pr-3">Severity</th>
+                      <th className="py-2">Suggested Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recQuery.data.recommendations.map((rec, idx) => (
+                      <tr key={`${rec.column}-${idx}`} className="border-b last:border-0">
+                        <td className="py-2 pr-3 font-mono font-medium">{rec.column}</td>
+                        <td className="py-2 pr-3">
+                          <Badge>{rec.category}</Badge>
+                        </td>
+                        <td className="py-2 pr-3">
+                          <Badge tone={rec.severity === "error" ? "danger" : rec.severity === "warning" ? "warning" : "info"}>
+                            {rec.severity}
+                          </Badge>
+                        </td>
+                        <td className="py-2 text-muted-foreground">{rec.suggestion}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </Card>
+          </div>
         ) : null
       ) : null}
 
