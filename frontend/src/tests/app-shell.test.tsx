@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "@/components/AppShell";
@@ -61,9 +61,11 @@ describe("AppShell RBAC, theme, notifications, and org switcher", () => {
       switchOrg: vi.fn(),
     });
 
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes("/notifications/read-all")) {
+        return { ok: true, status: 200, json: async () => ({ message: "All unread notifications marked as read." }) };
+      }
+      return {
         ok: true,
         status: 200,
         json: async () => [
@@ -76,8 +78,9 @@ describe("AppShell RBAC, theme, notifications, and org switcher", () => {
             created_at: "2026-01-01T00:00:00Z",
           },
         ],
-      }),
-    );
+      };
+    });
+    vi.stubGlobal("fetch", fetchMock);
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -109,5 +112,10 @@ describe("AppShell RBAC, theme, notifications, and org switcher", () => {
 
     fireEvent.click(screen.getByLabelText("Notifications"));
     expect(await screen.findByText("Quality Alert")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Mark all read" }));
+    await waitFor(() => {
+      const readAllCalls = fetchMock.mock.calls.filter(([u, o]) => String(u).includes("/notifications/read-all") && o?.method === "POST");
+      expect(readAllCalls.length).toBe(1);
+    });
   });
 });
