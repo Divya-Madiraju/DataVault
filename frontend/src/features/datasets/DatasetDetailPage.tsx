@@ -1,15 +1,16 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
-import { Download, ShieldCheck } from "lucide-react";
+import { Download, ShieldCheck, Upload } from "lucide-react";
+import { Modal } from "@/components/Modal";
 import { Tabs } from "@/components/Tabs";
 import { useToast } from "@/components/toastContext";
-import { Badge, Button, Card, EmptyState, ErrorState, LoadingState } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, ErrorState, Input, LoadingState } from "@/components/ui";
 import { MetadataEditorTab, type EditableColumn } from "@/features/datasets/MetadataEditorTab";
 import { PermissionsTab } from "@/features/datasets/PermissionsTab";
 import { VersionHistoryTab, type VersionItem } from "@/features/datasets/VersionHistoryTab";
 import { useAuth } from "@/features/auth/AuthContext";
-import { apiDownload, apiFetch } from "@/services/api";
+import { ApiError, apiDownload, apiFetch } from "@/services/api";
 import type { DatasetItem } from "@/types/api";
 import { formatBytes } from "@/utils/format";
 
@@ -32,6 +33,10 @@ export function DatasetDetailPage() {
   const [tab, setTab] = useState("preview");
   const [exportFmt, setExportFmt] = useState("csv");
   const [message, setMessage] = useState<string | null>(null);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [versionFile, setVersionFile] = useState<File | null>(null);
+  const [changeSummary, setChangeSummary] = useState("");
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const dsQuery = useQuery({
     queryKey: ["dataset", id],
@@ -62,6 +67,53 @@ export function DatasetDetailPage() {
       void qc.invalidateQueries({ queryKey: ["dataset", id] });
     },
   });
+
+  const uploadMut = useMutation({
+    mutationFn: async () => {
+      if (!versionFile) throw new Error("Please select a file.");
+      const form = new FormData();
+      form.append("file", versionFile);
+      if (changeSummary.trim()) {
+        form.append("change_summary", changeSummary.trim());
+      }
+      return apiFetch(`/datasets/${id}/upload`, { method: "POST", body: form });
+    },
+    onSuccess: () => {
+      setUploadOpen(false);
+      setVersionFile(null);
+      setChangeSummary("");
+      setUploadError(null);
+      notify("Uploaded new dataset version.", "success");
+      void qc.invalidateQueries({ queryKey: ["dataset", id] });
+      void qc.invalidateQueries({ queryKey: ["dataset-preview", id] });
+      void qc.invalidateQueries({ queryKey: ["dataset-schema", id] });
+      void qc.invalidateQueries({ queryKey: ["dataset-versions", id] });
+    },
+    onError: (err) => {
+      setUploadError(err instanceof ApiError ? err.message : (err as Error).message);
+    },
+  });
+
+  const handleVersionFilePick = (picked: File | null) => {
+    setUploadError(null);
+    if (!picked) {
+      setVersionFile(null);
+      return;
+    }
+    const allowed = new Set(["csv", "tsv", "json", "jsonl", "ndjson", "xlsx", "parquet", "txt", "zip"]);
+    const ext = picked.name.split(".").pop()?.toLowerCase() ?? "";
+    if (!allowed.has(ext)) {
+      setVersionFile(null);
+      setUploadError(`Unsupported file extension '.${ext}'.`);
+      return;
+    }
+    if (picked.size > 100 * 1024 * 1024) {
+      setVersionFile(null);
+      setUploadError("File exceeds 100 MB upload limit.");
+      return;
+    }
+    setVersionFile(picked);
+  };
 
   const handleDownload = async () => {
     const link = await apiFetch<{ download_url: string }>(`/datasets/${id}/download-link`);
@@ -102,6 +154,12 @@ export function DatasetDetailPage() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          {hasPermission("dataset:upload") ? (
+            <Button variant="outline" size="sm" onClick={() => setUploadOpen(true)}>
+              <Upload className="h-4 w-4" />
+              New Version
+            </Button>
+          ) : null}
           <Button variant="outline" size="sm" onClick={() => validateMut.mutate()}>
             <ShieldCheck className="h-4 w-4" />
             Validate
@@ -231,6 +289,66 @@ export function DatasetDetailPage() {
       ) : null}
 
       {tab === "permissions" ? <PermissionsTab datasetId={ds.id} /> : null}
+
+      <Modal
+        open={uploadOpen}
+        title="Upload New Dataset Version"
+        description={`Replace contents of '${ds.name}' while preserving version history and lineage.`}
+        onClose={() => {
+          setUploadOpen(false);
+          setVersionFile(null);
+          setChangeSummary("");
+          setUploadError(null);
+        }}
+      >
+        <div className="space-y-3">
+          {uploadError ? <ErrorState message={uploadError} /> : null}
+          <div>
+            <label htmlFor="version-file-input" className="text-xs font-medium block mb-1">
+              Dataset File
+            </label>
+            <input
+              id="version-file-input"
+              aria-label="New version file"
+              type="file"
+              accept=".csv,.tsv,.json,.jsonl,.ndjson,.xlsx,.parquet,.txt,.zip"
+              className="block w-full text-xs file:mr-3 file:rounded-md file:border file:border-input file:bg-background file:px-3 file:py-1.5 file:text-xs file:font-medium"
+              onChange={(e) => handleVersionFilePick(e.target.files?.[0] ?? null)}
+            />
+          </div>
+          <div>
+            <label htmlFor="version-change-summary" className="text-xs font-medium block mb-1">
+              Change Summary
+            </label>
+            <Input
+              id="version-change-summary"
+              aria-label="Change summary"
+              value={changeSummary}
+              onChange={(e) => setChangeSummary(e.target.value)}
+              placeholder="e.g. Backfilled Q4 rows and normalized currency column"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setUploadOpen(false);
+                setUploadError(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              disabled={!versionFile || uploadMut.isPending}
+              onClick={() => uploadMut.mutate()}
+            >
+              {uploadMut.isPending ? "Uploading..." : "Upload Version"}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
