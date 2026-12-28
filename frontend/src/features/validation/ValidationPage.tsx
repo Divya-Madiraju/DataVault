@@ -377,70 +377,176 @@ export function ValidationPage() {
                 Add Rule
               </Button>
             </div>
-            <div className="space-y-2">
+            <div className="space-y-3">
               {draftRules.map((r, idx) => (
-                <div key={idx} className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-center">
-                  <Input
-                    placeholder="Rule name"
-                    value={r.name}
-                    onChange={(e) =>
-                      setDraftRules((prev) =>
-                        prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item)),
-                      )
-                    }
-                  />
-                  <select
-                    className="h-9 rounded-md border border-input bg-background px-2 text-xs"
-                    value={r.rule_type}
-                    onChange={(e) =>
-                      setDraftRules((prev) =>
-                        prev.map((item, i) =>
-                          i === idx ? { ...item, rule_type: e.target.value } : item,
-                        ),
-                      )
-                    }
-                  >
-                    {RULE_TYPES.map((rt) => (
-                      <option key={rt} value={rt}>
-                        {rt}
-                      </option>
-                    ))}
-                  </select>
-                  <Input
-                    placeholder="Column (optional)"
-                    value={r.column_name ?? ""}
-                    onChange={(e) =>
-                      setDraftRules((prev) =>
-                        prev.map((item, i) =>
-                          i === idx ? { ...item, column_name: e.target.value || null } : item,
-                        ),
-                      )
-                    }
-                  />
-                  <select
-                    className="h-9 rounded-md border border-input bg-background px-2 text-xs"
-                    value={r.severity}
-                    onChange={(e) =>
-                      setDraftRules((prev) =>
-                        prev.map((item, i) =>
-                          i === idx
-                            ? { ...item, severity: e.target.value as "error" | "warning" | "info" }
-                            : item,
-                        ),
-                      )
-                    }
-                  >
-                    <option value="error">Error</option>
-                    <option value="warning">Warning</option>
-                    <option value="info">Info</option>
-                  </select>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setDraftRules((prev) => prev.filter((_, i) => i !== idx))}
-                  >
-                    <Trash2 className="h-4 w-4 text-destructive" />
-                  </Button>
+                <div key={idx} className="rounded-md border p-2.5 space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-center">
+                    <Input
+                      placeholder="Rule name"
+                      aria-label={`Rule ${idx + 1} name`}
+                      value={r.name}
+                      onChange={(e) =>
+                        setDraftRules((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item)),
+                        )
+                      }
+                    />
+                    <select
+                      aria-label={`Rule ${idx + 1} type`}
+                      className="h-9 rounded-md border border-input bg-background px-2 text-xs"
+                      value={r.rule_type}
+                      onChange={(e) =>
+                        setDraftRules((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, rule_type: e.target.value, parameters: {} } : item,
+                          ),
+                        )
+                      }
+                    >
+                      {RULE_TYPES.map((rt) => (
+                        <option key={rt} value={rt}>
+                          {rt}
+                        </option>
+                      ))}
+                    </select>
+                    <Input
+                      placeholder="Column (optional)"
+                      aria-label={`Rule ${idx + 1} column`}
+                      value={r.column_name ?? ""}
+                      onChange={(e) =>
+                        setDraftRules((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, column_name: e.target.value || null } : item,
+                          ),
+                        )
+                      }
+                    />
+                    <select
+                      aria-label={`Rule ${idx + 1} severity`}
+                      className="h-9 rounded-md border border-input bg-background px-2 text-xs"
+                      value={r.severity}
+                      onChange={(e) =>
+                        setDraftRules((prev) =>
+                          prev.map((item, i) =>
+                            i === idx
+                              ? { ...item, severity: e.target.value as "error" | "warning" | "info" }
+                              : item,
+                          ),
+                        )
+                      }
+                    >
+                      <option value="error">Error</option>
+                      <option value="warning">Warning</option>
+                      <option value="info">Info</option>
+                    </select>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Remove rule ${idx + 1}`}
+                      onClick={() => setDraftRules((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      <Trash2 className="h-4 w-4 text-destructive" />
+                    </Button>
+                  </div>
+
+                  {r.rule_type === "range" ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <Input
+                        type="number"
+                        placeholder="Min value"
+                        aria-label={`Rule ${idx + 1} min`}
+                        value={r.parameters.min !== undefined ? String(r.parameters.min) : ""}
+                        onChange={(e) =>
+                          setDraftRules((prev) =>
+                            prev.map((item, i) => {
+                              if (i !== idx) return item;
+                              const nextParams = { ...item.parameters };
+                              if (e.target.value === "") delete nextParams.min;
+                              else nextParams.min = Number(e.target.value);
+                              return { ...item, parameters: nextParams };
+                            }),
+                          )
+                        }
+                      />
+                      <Input
+                        type="number"
+                        placeholder="Max value"
+                        aria-label={`Rule ${idx + 1} max`}
+                        value={r.parameters.max !== undefined ? String(r.parameters.max) : ""}
+                        onChange={(e) =>
+                          setDraftRules((prev) =>
+                            prev.map((item, i) => {
+                              if (i !== idx) return item;
+                              const nextParams = { ...item.parameters };
+                              if (e.target.value === "") delete nextParams.max;
+                              else nextParams.max = Number(e.target.value);
+                              return { ...item, parameters: nextParams };
+                            }),
+                          )
+                        }
+                      />
+                    </div>
+                  ) : null}
+
+                  {r.rule_type === "regex" ? (
+                    <Input
+                      placeholder="Regex pattern (e.g. ^[A-Z]{2}-\\d+$)"
+                      aria-label={`Rule ${idx + 1} regex pattern`}
+                      value={typeof r.parameters.pattern === "string" ? r.parameters.pattern : ""}
+                      onChange={(e) =>
+                        setDraftRules((prev) =>
+                          prev.map((item, i) =>
+                            i === idx
+                              ? { ...item, parameters: { ...item.parameters, pattern: e.target.value } }
+                              : item,
+                          ),
+                        )
+                      }
+                    />
+                  ) : null}
+
+                  {r.rule_type === "custom_expression" ? (
+                    <Input
+                      placeholder="Safe expression (e.g. total >= 0)"
+                      aria-label={`Rule ${idx + 1} expression`}
+                      value={typeof r.parameters.expression === "string" ? r.parameters.expression : ""}
+                      onChange={(e) =>
+                        setDraftRules((prev) =>
+                          prev.map((item, i) =>
+                            i === idx
+                              ? { ...item, parameters: { ...item.parameters, expression: e.target.value } }
+                              : item,
+                          ),
+                        )
+                      }
+                    />
+                  ) : null}
+
+                  {r.rule_type === "required_columns" ? (
+                    <Input
+                      placeholder="Required columns (comma-separated, e.g. id, email)"
+                      aria-label={`Rule ${idx + 1} required columns`}
+                      value={Array.isArray(r.parameters.columns) ? r.parameters.columns.join(", ") : ""}
+                      onChange={(e) =>
+                        setDraftRules((prev) =>
+                          prev.map((item, i) =>
+                            i === idx
+                              ? {
+                                  ...item,
+                                  parameters: {
+                                    ...item.parameters,
+                                    columns: e.target.value
+                                      .split(",")
+                                      .map((c) => c.trim())
+                                      .filter(Boolean),
+                                  },
+                                }
+                              : item,
+                          ),
+                        )
+                      }
+                    />
+                  ) : null}
                 </div>
               ))}
             </div>
