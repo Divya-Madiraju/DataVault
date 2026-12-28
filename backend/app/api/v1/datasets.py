@@ -4,6 +4,8 @@ import uuid
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
+from sqlalchemy import delete
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -24,7 +26,7 @@ from app.dependencies.auth import (
     get_auth_context,
     require_permissions,
 )
-from app.models.datasets import Dataset, Folder
+from app.models.datasets import Dataset, DatasetTag, Folder, Tag
 from app.processing.exporters import export_dataframe, safe_export_filename
 from app.processing.readers import load_dataframe_from_bytes
 from app.repositories.datasets import DatasetRepository
@@ -47,6 +49,7 @@ from app.schemas.datasets import (
     UpdateColumnMetadataRequest,
     UpdateDatasetRequest,
     UpdateFolderRequest,
+    UpdateTagRequest,
 )
 from app.services.audit import record_audit_event
 from app.services.datasets import DatasetService
@@ -203,9 +206,87 @@ def create_tag(
 ) -> TagResponse:
     tag = DatasetRepository(db).get_or_create_tag(ctx.organization.id, body.name)
     tag.color = body.color
+    db.flush()
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="tag.created",
+        resource_type="tag",
+        resource_id=str(tag.id),
+        details={"name": tag.name},
+        commit=False,
+    )
     db.commit()
     db.refresh(tag)
     return TagResponse.model_validate(tag)
+
+
+@router.patch("/tags/{tag_id}", response_model=TagResponse)
+def update_tag(
+    tag_id: uuid.UUID,
+    body: UpdateTagRequest,
+    ctx: AuthContext = Depends(require_permissions(PermissionCode.DATASET_MODIFY)),
+    db: Session = Depends(get_db),
+) -> TagResponse:
+    """Rename or recolor an organization tag while enforcing uniqueness."""
+    tag = db.get(Tag, tag_id)
+    if tag is None or tag.organization_id != ctx.organization.id:
+        raise NotFoundError("Tag not found.")
+    if body.name is not None:
+        cleaned = body.name.strip().lower()[:64]
+        if not cleaned:
+            raise BadRequestError("Tag name cannot be blank.")
+        tag.name = cleaned
+    if body.color is not None:
+        tag.color = body.color
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="tag.updated",
+        resource_type="tag",
+        resource_id=str(tag.id),
+        details={"fields": sorted(body.model_fields_set)},
+        commit=False,
+    )
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise ConflictError("Tag with this name already exists.") from exc
+    db.refresh(tag)
+    return TagResponse.model_validate(tag)
+
+
+@router.delete("/tags/{tag_id}", response_model=MessageResponse)
+def delete_tag(
+    tag_id: uuid.UUID,
+    ctx: AuthContext = Depends(require_permissions(PermissionCode.DATASET_DELETE)),
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Delete an organization tag and detach it from all datasets."""
+    tag = db.get(Tag, tag_id)
+    if tag is None or tag.organization_id != ctx.organization.id:
+        raise NotFoundError("Tag not found.")
+    name = tag.name
+    db.execute(delete(DatasetTag).where(DatasetTag.tag_id == tag_id))
+    db.delete(tag)
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="tag.deleted",
+        resource_type="tag",
+        resource_id=str(tag_id),
+        details={"name": name},
+        commit=False,
+    )
+    db.commit()
+    return MessageResponse(message="Tag deleted and detached from datasets.")
 
 
 @router.post("", response_model=DatasetResponse, status_code=status.HTTP_201_CREATED)
