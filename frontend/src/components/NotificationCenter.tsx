@@ -29,6 +29,11 @@ export function NotificationCenter() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["notifications"] }),
   });
 
+  const markAllRead = useMutation({
+    mutationFn: () => apiFetch("/notifications/read-all", { method: "POST" }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["notifications"] }),
+  });
+
   const items = query.data ?? [];
   const unread = items.filter((n) => !n.is_read).length;
 
@@ -58,9 +63,21 @@ export function NotificationCenter() {
           aria-label="Notification center"
           className="absolute right-0 mt-2 z-50 w-80 max-w-[calc(100vw-2rem)] rounded-lg border bg-card p-3 shadow-xl space-y-2"
         >
-          <div className="flex items-center justify-between border-b pb-2">
+          <div className="flex items-center justify-between gap-2 border-b pb-2">
             <span className="text-xs font-semibold">Notifications</span>
-            <Badge tone={unread > 0 ? "info" : "default"}>{unread} unread</Badge>
+            <div className="flex items-center gap-2">
+              {unread > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => markAllRead.mutate()}
+                  disabled={markAllRead.isPending}
+                  className="text-[11px] font-medium text-primary hover:underline disabled:opacity-50"
+                >
+                  Mark all read
+                </button>
+              ) : null}
+              <Badge tone={unread > 0 ? "info" : "default"}>{unread} unread</Badge>
+            </div>
           </div>
           {items.length === 0 ? (
             <p className="py-4 text-center text-xs text-muted-foreground">No notifications yet.</p>
