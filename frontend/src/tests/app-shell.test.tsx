@@ -92,6 +92,13 @@ describe("AppShell RBAC, theme, notifications, and org switcher", () => {
       </QueryClientProvider>,
     );
 
+    const skipLink = screen.getByRole("link", { name: "Skip to main content" });
+    expect(skipLink).toHaveAttribute("href", "#main-content");
+    const main = screen.getByRole("main");
+    expect(main).toHaveAttribute("id", "main-content");
+    expect(main).toHaveAttribute("tabindex", "-1");
+    expect(screen.getByLabelText("Toggle menu")).toHaveAttribute("aria-expanded", "false");
+
     expect(screen.getByRole("link", { name: "Datasets" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Administration" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Upload" })).not.toBeInTheDocument();
