@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import Settings
@@ -16,10 +16,11 @@ from app.db.base import utcnow
 from app.db.session import get_db
 from app.dependencies.auth import AuthContext, get_app_settings, require_permissions
 from app.models.governance import LineageEdge, LineageNode
-from app.models.pipelines import Pipeline, PipelineLog, PipelineRun, PipelineStep
+from app.models.pipelines import Pipeline, PipelineLog, PipelineRun, PipelineStep, ScheduledJob
 from app.processing.readers import load_dataframe_from_bytes
 from app.processing.transforms import apply_transformation, validate_dag_order
 from app.repositories.datasets import DatasetRepository
+from app.schemas.common import MessageResponse
 from app.services.audit import record_audit_event
 from app.services.datasets import DatasetService
 from app.storage.factory import get_storage_backend
@@ -44,6 +45,16 @@ class CreatePipelineRequest(BaseModel):
     schedule_cron: str | None = Field(default=None, max_length=64)
     max_retries: int = Field(default=2, ge=0, le=5)
     steps: list[PipelineStepInput] = Field(default_factory=list)
+
+
+class UpdatePipelineRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    description: str | None = Field(default=None, max_length=1000)
+    is_active: bool | None = None
+    target_dataset_id: uuid.UUID | None = None
+    schedule_cron: str | None = Field(default=None, max_length=64)
+    max_retries: int | None = Field(default=None, ge=0, le=5)
+    steps: list[PipelineStepInput] | None = None
 
 
 class PipelineStepResponse(BaseModel):
@@ -188,17 +199,14 @@ def create_pipeline(
     return PipelineResponse.model_validate(loaded)
 
 
-@router.post(
-    "/{pipeline_id}/run",
-    response_model=PipelineRunResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-def run_pipeline(
+@router.patch("/{pipeline_id}", response_model=PipelineResponse)
+def update_pipeline(
     pipeline_id: uuid.UUID,
-    ctx: AuthContext = Depends(require_permissions(PermissionCode.PIPELINE_EXECUTE)),
+    body: UpdatePipelineRequest,
+    ctx: AuthContext = Depends(require_permissions(PermissionCode.PIPELINE_MANAGE)),
     db: Session = Depends(get_db),
-    settings: Settings = Depends(get_app_settings),
-) -> PipelineRunResponse:
+) -> PipelineResponse:
+    """Update pipeline metadata and optionally replace DAG-validated steps."""
     pipeline = db.scalar(
         select(Pipeline)
         .options(joinedload(Pipeline.steps))
@@ -206,6 +214,99 @@ def run_pipeline(
     )
     if pipeline is None:
         raise NotFoundError("Pipeline not found.")
+
+    if body.steps is not None:
+        validate_dag_order([s.model_dump() for s in body.steps])
+        db.execute(delete(PipelineStep).where(PipelineStep.pipeline_id == pipeline.id))
+        for s in body.steps:
+            db.add(
+                PipelineStep(
+                    pipeline_id=pipeline.id,
+                    step_order=s.step_order,
+                    name=s.name,
+                    operation=s.operation,
+                    config=s.config,
+                    depends_on=s.depends_on,
+                )
+            )
+
+    if body.name is not None:
+        pipeline.name = body.name.strip()
+    if "description" in body.model_fields_set:
+        pipeline.description = body.description
+    if body.is_active is not None:
+        pipeline.is_active = body.is_active
+    if "target_dataset_id" in body.model_fields_set:
+        pipeline.target_dataset_id = body.target_dataset_id
+    if "schedule_cron" in body.model_fields_set:
+        pipeline.schedule_cron = body.schedule_cron
+    if body.max_retries is not None:
+        pipeline.max_retries = body.max_retries
+
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="pipeline.updated",
+        resource_type="pipeline",
+        resource_id=str(pipeline.id),
+        details={"fields": sorted(body.model_fields_set)},
+        commit=False,
+    )
+    db.commit()
+    db.expire_all()
+    loaded = db.scalar(
+        select(Pipeline).options(joinedload(Pipeline.steps)).where(Pipeline.id == pipeline.id)
+    )
+    return PipelineResponse.model_validate(loaded)
+
+
+@router.delete("/{pipeline_id}", response_model=MessageResponse)
+def delete_pipeline(
+    pipeline_id: uuid.UUID,
+    ctx: AuthContext = Depends(require_permissions(PermissionCode.PIPELINE_MANAGE)),
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Delete a pipeline, its step definitions, execution history, and linked schedules."""
+    pipeline = db.scalar(
+        select(Pipeline).where(
+            Pipeline.id == pipeline_id, Pipeline.organization_id == ctx.organization.id
+        )
+    )
+    if pipeline is None:
+        raise NotFoundError("Pipeline not found.")
+    name = pipeline.name
+    db.execute(
+        delete(ScheduledJob).where(
+            ScheduledJob.pipeline_id == pipeline_id,
+            ScheduledJob.organization_id == ctx.organization.id,
+        )
+    )
+    db.delete(pipeline)
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="pipeline.deleted",
+        resource_type="pipeline",
+        resource_id=str(pipeline_id),
+        details={"name": name},
+        commit=False,
+    )
+    db.commit()
+    return MessageResponse(message="Pipeline deleted.")
+
+
+def _execute_pipeline(
+    db: Session,
+    settings: Settings,
+    ctx: AuthContext,
+    pipeline: Pipeline,
+    *,
+    attempt: int = 1,
+) -> PipelineRunResponse:
     if pipeline.source_dataset_id is None:
         raise BadRequestError("Pipeline requires a source_dataset_id.")
 
@@ -219,6 +320,7 @@ def run_pipeline(
         organization_id=ctx.organization.id,
         triggered_by_id=ctx.user.id,
         status="running",
+        attempt=attempt,
         started_at=utcnow(),
     )
     db.add(run)
@@ -276,7 +378,6 @@ def run_pipeline(
             data=out_bytes,
             change_summary=f"Produced by pipeline '{pipeline.name}' run {run.id}",
         )
-        # Record lineage graph edges
         src_node = _ensure_lineage_node(db, ctx.organization.id, "dataset", src_ds.id, src_ds.name)
         pipe_node = _ensure_lineage_node(
             db, ctx.organization.id, "pipeline", pipeline.id, pipeline.name
@@ -322,6 +423,7 @@ def run_pipeline(
         outcome="success" if run.status == "completed" else "failure",
         details={
             "pipeline_id": str(pipeline.id),
+            "attempt": attempt,
             "status": run.status,
             "rows_input": run.rows_input,
             "rows_output": run.rows_output,
@@ -333,6 +435,60 @@ def run_pipeline(
         select(PipelineRun).options(joinedload(PipelineRun.logs)).where(PipelineRun.id == run.id)
     )
     return PipelineRunResponse.model_validate(loaded)
+
+
+@router.post(
+    "/{pipeline_id}/run",
+    response_model=PipelineRunResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def run_pipeline(
+    pipeline_id: uuid.UUID,
+    ctx: AuthContext = Depends(require_permissions(PermissionCode.PIPELINE_EXECUTE)),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> PipelineRunResponse:
+    pipeline = db.scalar(
+        select(Pipeline)
+        .options(joinedload(Pipeline.steps))
+        .where(Pipeline.id == pipeline_id, Pipeline.organization_id == ctx.organization.id)
+    )
+    if pipeline is None:
+        raise NotFoundError("Pipeline not found.")
+    return _execute_pipeline(db, settings, ctx, pipeline, attempt=1)
+
+
+@router.post(
+    "/runs/{run_id}/retry",
+    response_model=PipelineRunResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def retry_pipeline_run(
+    run_id: uuid.UUID,
+    ctx: AuthContext = Depends(require_permissions(PermissionCode.PIPELINE_EXECUTE)),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> PipelineRunResponse:
+    """Retry a failed or cancelled pipeline run within max_retries bounds."""
+    prior = db.scalar(
+        select(PipelineRun).where(
+            PipelineRun.id == run_id, PipelineRun.organization_id == ctx.organization.id
+        )
+    )
+    if prior is None:
+        raise NotFoundError("Pipeline run not found.")
+    if prior.status not in ("failed", "cancelled"):
+        raise BadRequestError("Only failed or cancelled runs can be retried.")
+    pipeline = db.scalar(
+        select(Pipeline)
+        .options(joinedload(Pipeline.steps))
+        .where(Pipeline.id == prior.pipeline_id, Pipeline.organization_id == ctx.organization.id)
+    )
+    if pipeline is None:
+        raise NotFoundError("Pipeline not found.")
+    if prior.attempt > pipeline.max_retries:
+        raise BadRequestError("Maximum pipeline retry limit reached.")
+    return _execute_pipeline(db, settings, ctx, pipeline, attempt=prior.attempt + 1)
 
 
 @router.get("/{pipeline_id}/runs", response_model=list[PipelineRunResponse])
