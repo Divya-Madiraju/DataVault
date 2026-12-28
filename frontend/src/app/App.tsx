@@ -56,6 +56,8 @@ export function App() {
           <Routes>
             <Route path="/login" element={<AuthPage defaultMode="login" />} />
             <Route path="/register" element={<AuthPage defaultMode="register" />} />
+            <Route path="/reset-password" element={<AuthPage defaultMode="reset" />} />
+            <Route path="/verify-email" element={<AuthPage defaultMode="verify" />} />
             <Route path="/*" element={<ProtectedRoutes />} />
           </Routes>
         </AuthProvider>
