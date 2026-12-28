@@ -13,6 +13,7 @@ from app.core.cache import get_cache
 from app.core.config import Settings, get_settings, validate_production_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, get_logger
+from app.core.metrics import RequestMetricsMiddleware, export_metrics
 from app.db.session import check_db_health
 from app.middleware.rate_limit import RateLimitMiddleware
 from app.middleware.request_id import RequestIDMiddleware
@@ -53,6 +54,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = cfg
 
     # Middleware (last added executes first)
+    app.add_middleware(RequestMetricsMiddleware)
     app.add_middleware(RateLimitMiddleware, settings=cfg)
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(RequestIDMiddleware)
@@ -91,6 +93,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "redis": "ok" if redis_ok else "unavailable",
             },
         }
+
+    @app.get("/metrics", tags=["health"])
+    def metrics() -> Response:
+        """Expose Prometheus-formatted API request count and latency histograms."""
+        payload, media_type = export_metrics()
+        return Response(content=payload, media_type=media_type)
 
     app.include_router(api_v1_router, prefix=cfg.api_v1_prefix)
     return app

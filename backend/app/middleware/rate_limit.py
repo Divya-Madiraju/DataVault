@@ -25,7 +25,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
         path = request.url.path
-        if self.settings.app_env == "test" or path in ("/health", "/ready"):
+        if self.settings.app_env == "test" or path in ("/health", "/ready", "/metrics"):
             return await call_next(request)
 
         client_ip = request.client.host if request.client else "unknown"
