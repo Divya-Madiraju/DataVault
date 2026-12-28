@@ -146,9 +146,9 @@ def validate_chunks(
         n_rows = len(chunk)
         total_rows += n_rows
 
-        for col in chunk.columns:
+        for col_idx, col in enumerate(chunk.columns):
             cname = str(col)
-            s = chunk[col]
+            s = chunk.iloc[:, col_idx]
             col_counts[cname] = col_counts.get(cname, 0) + n_rows
             col_nulls[cname] = col_nulls.get(cname, 0) + int(s.isna().sum())
             bucket = col_uniques.setdefault(cname, set())
@@ -270,7 +270,8 @@ def validate_chunks(
                     _add_issue(r_idx, spec, None, col, rule_notes[r_idx])
                 continue
 
-            series = chunk[col]
+            selected = chunk[col]
+            series = selected.iloc[:, 0] if isinstance(selected, pd.DataFrame) else selected
             rule_checked[r_idx] += n_rows
 
             if rt in ("not_null", "missing_values"):
