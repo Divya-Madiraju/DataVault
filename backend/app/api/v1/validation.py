@@ -17,6 +17,7 @@ from app.core.rbac import PermissionCode
 from app.db.base import utcnow
 from app.db.session import get_db
 from app.dependencies.auth import AuthContext, get_app_settings, require_permissions
+from app.models.governance import Notification
 from app.models.validation import (
     QualityMetric,
     ValidationIssue,
@@ -339,6 +340,19 @@ def run_validation(
     )
     ds.validation_status = "failed" if report.error_count > 0 else "passed"
     ds.quality_score = q.overall_score
+    if report.error_count > 0:
+        db.add(
+            Notification(
+                organization_id=ctx.organization.id,
+                user_id=ctx.user.id,
+                title=f"Validation failed for '{ds.name}'",
+                message=(
+                    f"{report.error_count} rule error(s) detected across "
+                    f"{report.total_rows_checked} rows (score {q.overall_score:.1f}%)."
+                ),
+                category="quality",
+            )
+        )
     db.commit()
 
     loaded = db.scalar(
