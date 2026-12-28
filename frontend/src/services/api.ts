@@ -33,6 +33,7 @@ export const tokenStore = {
 };
 
 const API_BASE = "/api/v1";
+export const UNAUTHORIZED_EVENT = "datavault:unauthorized";
 
 let refreshPromise: Promise<boolean> | null = null;
 
@@ -92,6 +93,10 @@ export async function apiFetch<T>(
     const refreshed = await refreshPromise;
     if (refreshed) {
       return apiFetch<T>(path, options, false);
+    }
+    tokenStore.clear();
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
     }
   }
 
