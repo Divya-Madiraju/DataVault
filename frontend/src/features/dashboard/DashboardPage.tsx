@@ -57,6 +57,11 @@ export function DashboardPage() {
       icon: ShieldAlert,
     },
     {
+      label: "Validation Health",
+      value: `${data.validation_runs_total} runs (${data.failed_datasets_count} failed)`,
+      icon: ShieldAlert,
+    },
+    {
       label: "Storage Used",
       value: `${formatBytes(data.storage_used_bytes)} (${data.storage_utilization_pct.toFixed(1)}%)`,
       icon: HardDrive,
@@ -73,15 +78,25 @@ export function DashboardPage() {
             Live organization KPIs computed directly from PostgreSQL metadata and object storage.
           </p>
         </div>
-        <Link to="/upload">
-          <Button>
-            <Upload className="h-4 w-4" />
-            Upload dataset
-          </Button>
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/catalog">
+            <Button variant="outline" size="sm">Catalog</Button>
+          </Link>
+          <Link to="/validation">
+            <Button variant="outline" size="sm">
+              Validation{data.failed_datasets_count > 0 ? ` (${data.failed_datasets_count} failed)` : ""}
+            </Button>
+          </Link>
+          <Link to="/upload">
+            <Button size="sm">
+              <Upload className="h-4 w-4" />
+              Upload dataset
+            </Button>
+          </Link>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6 gap-4">
         {kpis.map((k) => {
           const Icon = k.icon;
           return (
