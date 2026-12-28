@@ -1,20 +1,54 @@
-import { useState, type FormEvent } from "react";
+import { useState, type DragEvent, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { UploadCloud } from "lucide-react";
+import { useToast } from "@/components/toastContext";
 import { Button, Card, ErrorState, Input } from "@/components/ui";
 import { ApiError, apiFetch } from "@/services/api";
 import type { DatasetItem } from "@/types/api";
+import { cn, formatBytes } from "@/utils/format";
+
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+const ALLOWED_EXTS = new Set(["csv", "tsv", "json", "jsonl", "ndjson", "xlsx", "parquet", "txt", "zip"]);
 
 export function UploadPage() {
   const navigate = useNavigate();
+  const { notify } = useToast();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [tags, setTags] = useState("");
   const [classification, setClassification] = useState("internal");
   const [isSynthetic, setIsSynthetic] = useState(false);
   const [file, setFile] = useState<File | null>(null);
+  const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const selectPickedFile = (picked: File | null) => {
+    if (!picked) {
+      setFile(null);
+      return;
+    }
+    const ext = picked.name.split(".").pop()?.toLowerCase() ?? "";
+    if (!ALLOWED_EXTS.has(ext)) {
+      setError(`Unsupported file extension '.${ext}'. Allowed: CSV, JSON, JSONL, XLSX, Parquet, TXT, ZIP.`);
+      return;
+    }
+    if (picked.size > MAX_UPLOAD_BYTES) {
+      setError(`File exceeds 100 MB upload limit (${formatBytes(picked.size)}).`);
+      return;
+    }
+    setError(null);
+    setFile(picked);
+    if (!name.trim()) {
+      setName(picked.name.replace(/\.[^.]+$/, ""));
+    }
+  };
+
+  const handleDrop = (e: DragEvent<HTMLLabelElement>) => {
+    e.preventDefault();
+    setDragging(false);
+    selectPickedFile(e.dataTransfer.files?.[0] ?? null);
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -42,6 +76,7 @@ export function UploadPage() {
       form.append("file", file);
       form.append("change_summary", "Initial upload");
       await apiFetch(`/datasets/${ds.id}/upload`, { method: "POST", body: form });
+      notify(`Uploaded '${ds.name}' successfully.`, "success");
       navigate(`/datasets/${ds.id}`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Upload failed.");
@@ -128,23 +163,31 @@ export function UploadPage() {
             Label as synthetic demonstration dataset (contains no real customer/patient data)
           </label>
 
-          <label className="flex flex-col items-center justify-center rounded-lg border-2 border-dashed p-8 text-center cursor-pointer hover:bg-accent/50 transition">
+          <label
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={handleDrop}
+            className={cn(
+              "flex flex-col items-center justify-center rounded-lg border-2 border-dashed p-8 text-center cursor-pointer transition",
+              dragging ? "border-primary bg-primary/5" : "hover:bg-accent/50",
+            )}
+          >
             <UploadCloud className="h-8 w-8 text-muted-foreground mb-2" />
             <span className="text-sm font-medium">
-              {file ? `${file.name} (${(file.size / 1024).toFixed(1)} KB)` : "Choose dataset file"}
+              {file ? `${file.name} (${formatBytes(file.size)})` : "Drag & drop or choose dataset file"}
             </span>
-            <span className="text-xs text-muted-foreground mt-1">Max 100 MB per upload</span>
+            <span className="text-xs text-muted-foreground mt-1">
+              Max 100 MB per upload · CSV, JSON, JSONL, XLSX, Parquet, TXT, ZIP
+            </span>
             <input
+              aria-label="Dataset file input"
               type="file"
               className="hidden"
               accept=".csv,.tsv,.json,.jsonl,.ndjson,.xlsx,.parquet,.txt,.zip"
-              onChange={(e) => {
-                const picked = e.target.files?.[0] ?? null;
-                setFile(picked);
-                if (picked && !name) {
-                  setName(picked.name.replace(/\.[^.]+$/, ""));
-                }
-              }}
+              onChange={(e) => selectPickedFile(e.target.files?.[0] ?? null)}
             />
           </label>
 
