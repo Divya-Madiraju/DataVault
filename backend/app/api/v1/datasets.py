@@ -91,10 +91,22 @@ def create_folder(
     )
     db.add(folder)
     try:
-        db.commit()
+        db.flush()
     except Exception as exc:
         db.rollback()
         raise ConflictError("Folder with this name already exists in parent.") from exc
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="folder.created",
+        resource_type="folder",
+        resource_id=str(folder.id),
+        details={"name": folder.name},
+        commit=False,
+    )
+    db.commit()
     db.refresh(folder)
     return FolderResponse.model_validate(folder)
 

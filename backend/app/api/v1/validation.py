@@ -95,6 +95,17 @@ def create_profile(
                 is_active=r.is_active,
             )
         )
+    record_audit_event(
+        db,
+        organization_id=ctx.organization.id,
+        actor_id=ctx.user.id,
+        actor_email=ctx.user.email,
+        action="validation.profile_created",
+        resource_type="validation_profile",
+        resource_id=str(profile.id),
+        details={"name": profile.name, "rule_count": len(body.rules)},
+        commit=False,
+    )
     db.commit()
     loaded = db.scalar(
         select(ValidationProfile)
