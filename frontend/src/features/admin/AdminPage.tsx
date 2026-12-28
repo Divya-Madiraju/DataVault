@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, Shield, UserPlus } from "lucide-react";
+import { Building2, Download, Shield, UserPlus } from "lucide-react";
 import { Pagination } from "@/components/Pagination";
 import { Tabs } from "@/components/Tabs";
 import { useToast } from "@/components/toastContext";
@@ -59,6 +59,7 @@ export function AdminPage() {
   // Audit filters
   const [auditAction, setAuditAction] = useState("");
   const [auditResource, setAuditResource] = useState("");
+  const [auditOutcome, setAuditOutcome] = useState("");
   const [auditPage, setAuditPage] = useState(1);
 
   // Retention policy form
@@ -166,6 +167,39 @@ export function AdminPage() {
   const handleInvite = (e: FormEvent) => {
     e.preventDefault();
     inviteMut.mutate();
+  };
+
+  const filteredAuditItems = (auditQuery.data?.items ?? []).filter(
+    (l) => !auditOutcome || l.outcome === auditOutcome,
+  );
+
+  const exportAuditCsv = () => {
+    const escapeCsv = (val: string) => `"${val.replace(/"/g, '""')}"`;
+    const headers = ["id", "created_at", "actor_email", "action", "resource_type", "resource_id", "outcome"];
+    const rows = filteredAuditItems.map((l) =>
+      [
+        l.id,
+        l.created_at,
+        l.actor_email ?? "system",
+        l.action,
+        l.resource_type,
+        l.resource_id ?? "",
+        l.outcome,
+      ]
+        .map((v) => escapeCsv(String(v)))
+        .join(","),
+    );
+    const csv = [headers.join(","), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "datavault_audit_logs.csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    notify(`Exported ${filteredAuditItems.length} audit event(s).`, "success");
   };
 
   return (
@@ -308,7 +342,7 @@ export function AdminPage() {
 
       {tab === "audit" ? (
         <div className="space-y-3">
-          <Card className="p-4 flex flex-wrap gap-2">
+          <Card className="p-4 flex flex-wrap items-center gap-2">
             <Input
               className="w-60 text-xs"
               placeholder="Filter action (e.g. auth.login)"
@@ -329,12 +363,33 @@ export function AdminPage() {
                 setAuditPage(1);
               }}
             />
+            <select
+              aria-label="Filter audit outcome"
+              className="h-9 rounded-md border border-input bg-background px-2.5 text-xs"
+              value={auditOutcome}
+              onChange={(e) => setAuditOutcome(e.target.value)}
+            >
+              <option value="">All outcomes</option>
+              <option value="success">Success</option>
+              <option value="denied">Denied</option>
+              <option value="failure">Failure</option>
+            </select>
+            <Button
+              size="sm"
+              variant="outline"
+              className="ml-auto"
+              disabled={filteredAuditItems.length === 0}
+              onClick={exportAuditCsv}
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export CSV
+            </Button>
           </Card>
 
           <Card className="overflow-x-auto p-4">
             {auditQuery.isLoading ? (
               <LoadingState />
-            ) : !auditQuery.data?.items.length ? (
+            ) : !filteredAuditItems.length ? (
               <EmptyState
                 title="No matching audit events"
                 description="Adjust filters or perform governed workspace actions."
@@ -352,7 +407,7 @@ export function AdminPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {auditQuery.data.items.map((l) => (
+                    {filteredAuditItems.map((l) => (
                       <tr key={l.id} className="border-b last:border-0">
                         <td className="py-2">{formatDate(l.created_at)}</td>
                         <td className="py-2">{l.actor_email || "system"}</td>
@@ -370,7 +425,7 @@ export function AdminPage() {
                 <Pagination
                   page={auditPage}
                   pageSize={20}
-                  total={auditQuery.data.total}
+                  total={auditQuery.data?.total ?? 0}
                   onPageChange={setAuditPage}
                 />
               </>

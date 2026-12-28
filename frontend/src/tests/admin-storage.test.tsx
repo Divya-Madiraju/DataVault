@@ -74,8 +74,11 @@ describe("AdminPage & StoragePage", () => {
             ok: true,
             status: 200,
             json: async () => ({
-              items: [{ id: "a1", actor_email: "admin@acme.io", action: "auth.login", resource_type: "user", resource_id: "u1", outcome: "success", created_at: "2026-01-01T00:00:00Z" }],
-              total: 1,
+              items: [
+                { id: "a1", actor_email: "admin@acme.io", action: "auth.login", resource_type: "user", resource_id: "u1", outcome: "success", created_at: "2026-01-01T00:00:00Z" },
+                { id: "a2", actor_email: "viewer@acme.io", action: "dataset.delete", resource_type: "dataset", resource_id: "d1", outcome: "denied", created_at: "2026-01-02T00:00:00Z" },
+              ],
+              total: 2,
               page: 1,
               page_size: 20,
               pages: 1,
@@ -85,6 +88,10 @@ describe("AdminPage & StoragePage", () => {
         return { ok: true, status: 200, json: async () => [] };
       }),
     );
+
+    const createObjectUrlSpy = vi.fn().mockReturnValue("blob:audit-csv");
+    const revokeObjectUrlSpy = vi.fn();
+    vi.stubGlobal("URL", { createObjectURL: createObjectUrlSpy, revokeObjectURL: revokeObjectUrlSpy });
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -100,6 +107,15 @@ describe("AdminPage & StoragePage", () => {
     expect(await screen.findByText("analytics:view")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Audit Explorer" }));
     expect(await screen.findByText("auth.login")).toBeInTheDocument();
+    expect(screen.getByText("dataset.delete")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Filter audit outcome"), { target: { value: "denied" } });
+    expect(screen.queryByText("auth.login")).not.toBeInTheDocument();
+    expect(screen.getByText("dataset.delete")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+    expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("Exported 1 audit event(s).")).toBeInTheDocument();
   });
 
   it("renders storage quota utilization and format breakdown", async () => {
