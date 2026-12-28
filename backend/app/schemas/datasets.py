@@ -38,6 +38,11 @@ class CreateTagRequest(BaseModel):
     color: str = Field(default="#3b82f6", pattern=r"^#[0-9a-fA-F]{6}$")
 
 
+class UpdateTagRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=64)
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+
+
 class TagResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
