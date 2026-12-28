@@ -5,7 +5,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import NotFoundError
@@ -192,6 +192,25 @@ def mark_notification_read(
     notif.read_at = utcnow()
     db.commit()
     return MessageResponse(message="Marked as read.")
+
+
+@router.post("/notifications/read-all", response_model=MessageResponse)
+def mark_all_notifications_read(
+    ctx: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Mark all unread notifications in the active organization for the current user as read."""
+    db.execute(
+        update(Notification)
+        .where(
+            Notification.organization_id == ctx.organization.id,
+            Notification.user_id == ctx.user.id,
+            Notification.is_read.is_(False),
+        )
+        .values(is_read=True, read_at=utcnow())
+    )
+    db.commit()
+    return MessageResponse(message="All unread notifications marked as read.")
 
 
 @router.get("/dashboard/summary", response_model=dict[str, Any])

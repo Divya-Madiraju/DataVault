@@ -15,7 +15,7 @@ from app.core.rbac import PermissionCode
 from app.db.base import utcnow
 from app.db.session import get_db
 from app.dependencies.auth import AuthContext, get_app_settings, require_permissions
-from app.models.governance import LineageEdge, LineageNode
+from app.models.governance import LineageEdge, LineageNode, Notification
 from app.models.pipelines import Pipeline, PipelineLog, PipelineRun, PipelineStep, ScheduledJob
 from app.processing.readers import load_dataframe_from_bytes
 from app.processing.transforms import apply_transformation, validate_dag_order
@@ -411,6 +411,15 @@ def _execute_pipeline(
         run.error_message = str(exc)
         run.finished_at = utcnow()
         db.add(PipelineLog(run_id=run.id, level="ERROR", message=f"Pipeline failed: {exc}"))
+        db.add(
+            Notification(
+                organization_id=ctx.organization.id,
+                user_id=ctx.user.id,
+                title=f"Pipeline '{pipeline.name}' failed",
+                message=f"Attempt {attempt} failed: {str(exc)[:300]}",
+                category="pipeline",
+            )
+        )
 
     record_audit_event(
         db,
