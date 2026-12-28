@@ -58,4 +58,38 @@ Measured locally using the reproducible benchmark script [`scripts/benchmark.py`
 
 ```bash
 python scripts/benchmark.py
+python scripts/benchmark_streaming.py
 ```
+
+## Streaming Ingestion & Chunked Validation Benchmarks
+
+Measured on **2026-12-28** using [`scripts/benchmark_streaming.py`](../scripts/benchmark_streaming.py) on `Python 3.14.4` (`Windows-11-10.0.26300-SP0`) with bounded 10,000-row DataFrame chunks and 64 KiB storage streams:
+
+### 10,000 rows (`476.5 KiB` / `0.47 MiB` CSV)
+
+| Operation | Latency (ms) | Throughput (rows/s) | Peak Memory Delta (MiB) |
+| --- | ---: | ---: | ---: |
+| `storage_put_stream` | 4.52 | 2,210,189 | 0.13 |
+| `storage_iter_chunks_64k` | 36.59 | 273,266 | 0.25 |
+| `inspect_dataset_bytes` | 266.57 | 37,514 | 1.93 |
+| `validate_chunks_10k` | 325.29 | 30,742 | 3.22 |
+
+### 50,000 rows (`2,382.2 KiB` / `2.33 MiB` CSV)
+
+| Operation | Latency (ms) | Throughput (rows/s) | Peak Memory Delta (MiB) |
+| --- | ---: | ---: | ---: |
+| `storage_put_stream` | 9.24 | 5,411,490 | 2.13 |
+| `storage_iter_chunks_64k` | 114.27 | 437,554 | 0.25 |
+| `inspect_dataset_bytes` | 518.31 | 96,467 | 2.51 |
+| `validate_chunks_10k` | 747.28 | 66,910 | 7.18 |
+
+### 100,000 rows (`4,764.0 KiB` / `4.65 MiB` CSV)
+
+| Operation | Latency (ms) | Throughput (rows/s) | Peak Memory Delta (MiB) |
+| --- | ---: | ---: | ---: |
+| `storage_put_stream` | 9.50 | 10,523,103 | 2.13 |
+| `storage_iter_chunks_64k` | 25.23 | 3,963,174 | 0.25 |
+| `inspect_dataset_bytes` | 786.71 | 127,111 | 2.51 |
+| `validate_chunks_10k` | 1,519.02 | 65,832 | 7.23 |
+
+Peak allocation for 64 KiB streaming reads remains constant at `0.25 MiB`, schema inspection plateaus at `2.51 MiB`, and chunked validation holds around `7.2 MiB` peak across 50k–100k rows.
