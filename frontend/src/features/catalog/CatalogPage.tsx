@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { BookOpen, Search, Tag } from "lucide-react";
+import { BookOpen, Eye, Search, Tag } from "lucide-react";
+import { Modal } from "@/components/Modal";
 import { Tabs } from "@/components/Tabs";
-import { Badge, Card, EmptyState, Input, LoadingState } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, Input, LoadingState } from "@/components/ui";
 import { apiFetch } from "@/services/api";
 import type { DatasetItem, Paginated } from "@/types/api";
 import { formatBytes } from "@/utils/format";
@@ -26,6 +27,19 @@ interface DictionaryEntry {
   is_pii_candidate: boolean;
 }
 
+interface CatalogMetadataDetail {
+  dataset: DatasetItem;
+  columns: Array<{
+    id: string;
+    name: string;
+    inferred_type: string;
+    nullable: boolean;
+    description: string | null;
+    is_pii_candidate: boolean;
+  }>;
+  related_datasets: Array<{ id: string; name: string; file_format: string }>;
+}
+
 export function CatalogPage() {
   const [tab, setTab] = useState("discover");
   const [q, setQ] = useState("");
@@ -35,6 +49,7 @@ export function CatalogPage() {
   const [selectedTag, setSelectedTag] = useState("");
   const [minQuality, setMinQuality] = useState("");
   const [dictQ, setDictQ] = useState("");
+  const [inspectId, setInspectId] = useState<string | null>(null);
 
   const tagsQuery = useQuery({
     queryKey: ["catalog-tags"],
@@ -59,6 +74,12 @@ export function CatalogPage() {
     queryFn: () =>
       apiFetch<DictionaryEntry[]>(`/catalog/dictionary?q=${encodeURIComponent(dictQ.trim())}`),
     enabled: tab === "dictionary",
+  });
+
+  const inspectQuery = useQuery({
+    queryKey: ["catalog-metadata", inspectId],
+    queryFn: () => apiFetch<CatalogMetadataDetail>(`/catalog/metadata/${inspectId}`),
+    enabled: Boolean(inspectId),
   });
 
   return (
@@ -197,7 +218,7 @@ export function CatalogPage() {
                       </Badge>
                     ))}
                   </div>
-                  <div className="text-[11px] text-muted-foreground pt-1 flex justify-between">
+                  <div className="text-[11px] text-muted-foreground pt-1 flex items-center justify-between gap-2">
                     <span>{ds.row_count?.toLocaleString() ?? "—"} rows</span>
                     <span>
                       {ds.quality_score !== null && ds.quality_score !== undefined
@@ -205,6 +226,17 @@ export function CatalogPage() {
                         : ""}
                       {formatBytes(ds.file_size_bytes)}
                     </span>
+                  </div>
+                  <div className="pt-1 flex justify-end">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      aria-label={`Inspect metadata for ${ds.name}`}
+                      onClick={() => setInspectId(ds.id)}
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      Quick Inspect
+                    </Button>
                   </div>
                 </Card>
               ))}
@@ -268,6 +300,83 @@ export function CatalogPage() {
           )}
         </div>
       )}
+
+      <Modal
+        open={Boolean(inspectId)}
+        title={inspectQuery.data?.dataset.name ?? "Dataset Metadata"}
+        description="Schema dictionary and tag-linked related datasets."
+        onClose={() => setInspectId(null)}
+      >
+        {inspectQuery.isLoading ? (
+          <LoadingState />
+        ) : inspectQuery.data ? (
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <div className="text-xs font-semibold">Schema Dictionary ({inspectQuery.data.columns.length})</div>
+              {!inspectQuery.data.columns.length ? (
+                <p className="text-xs text-muted-foreground">No extracted columns yet.</p>
+              ) : (
+                <div className="max-h-48 overflow-y-auto rounded-md border">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b bg-muted/40 text-left text-muted-foreground">
+                        <th className="p-2">Column</th>
+                        <th className="p-2">Type</th>
+                        <th className="p-2">PII</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {inspectQuery.data.columns.map((c) => (
+                        <tr key={c.id} className="border-b last:border-0">
+                          <td className="p-2 font-mono">{c.name}</td>
+                          <td className="p-2">
+                            <Badge tone="info">{c.inferred_type}</Badge>
+                          </td>
+                          <td className="p-2">
+                            {c.is_pii_candidate ? <Badge tone="warning">Candidate</Badge> : "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-xs font-semibold">Related Datasets (Shared Tags)</div>
+              {!inspectQuery.data.related_datasets.length ? (
+                <p className="text-xs text-muted-foreground">No related datasets sharing tags yet.</p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {inspectQuery.data.related_datasets.map((rel) => (
+                    <Link
+                      key={rel.id}
+                      to={`/datasets/${rel.id}`}
+                      onClick={() => setInspectId(null)}
+                      className="rounded-md border px-2.5 py-1 text-xs hover:bg-accent transition inline-flex items-center gap-1.5"
+                    >
+                      <span className="font-medium text-primary">{rel.name}</span>
+                      <Badge>{rel.file_format.toUpperCase()}</Badge>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" size="sm" onClick={() => setInspectId(null)}>
+                Close
+              </Button>
+              {inspectId ? (
+                <Link to={`/datasets/${inspectId}`} onClick={() => setInspectId(null)}>
+                  <Button size="sm">Open Dataset Workspace</Button>
+                </Link>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+      </Modal>
     </div>
   );
 }
