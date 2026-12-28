@@ -47,6 +47,62 @@ describe("IntelligencePage", () => {
             }),
           };
         }
+        if (url.includes("/versions")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => [
+              { id: "v1", version_number: 1, original_filename: "iot_v1.csv" },
+              { id: "v2", version_number: 2, original_filename: "iot_v2.csv" },
+            ],
+          };
+        }
+        if (url.includes("/drift/history")) {
+          return { ok: true, status: 200, json: async () => [] };
+        }
+        if (url.includes("/drift")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              drift_detected: true,
+              schema_drift: { added_columns: ["firmware"], removed_columns: [] },
+              numeric_drift: [
+                {
+                  column: "temperature",
+                  ks_statistic: 0.42,
+                  ks_p_value: 0.001,
+                  psi: 0.38,
+                  baseline_mean: 22.1,
+                  current_mean: 29.5,
+                  drift_detected: true,
+                },
+              ],
+              categorical_drift: [{ column: "region", js_distance: 0.08, drift_detected: false }],
+              thresholds: { ks_alpha: 0.05, psi_threshold: 0.2, js_threshold: 0.2 },
+            }),
+          };
+        }
+        if (url.includes("/recommendations")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              candidate_identifiers: ["device_id"],
+              date_columns: ["recorded_at"],
+              sensitive_columns: [{ column: "operator_email", reason: "value_pattern:email" }],
+              recommendations: [
+                {
+                  category: "validation_rule",
+                  severity: "info",
+                  column: "device_id",
+                  suggestion: "Candidate identifier 'device_id': enable 'unique' + 'not_null' rules.",
+                },
+              ],
+              limitations: "Human review required.",
+            }),
+          };
+        }
         return { ok: true, status: 200, json: async () => ({}) };
       }),
     );
@@ -67,5 +123,17 @@ describe("IntelligencePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run Detection" }));
     expect(await screen.findByText(/deviates 4.20 std/)).toBeInTheDocument();
     expect(screen.getByText("temperature")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Data Drift" }));
+    expect((await screen.findAllByRole("option", { name: "v1 (iot_v1.csv)" })).length).toBeGreaterThanOrEqual(1);
+    fireEvent.change(screen.getByLabelText("Baseline version"), { target: { value: "v1" } });
+    fireEvent.change(screen.getByLabelText("Current version"), { target: { value: "v2" } });
+    fireEvent.click(screen.getByRole("button", { name: /Compare Drift/i }));
+    expect(await screen.findByText("+ firmware")).toBeInTheDocument();
+    expect(screen.getByText(/22.1 → 29.5/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Profiling & PII" }));
+    expect(await screen.findByText("operator_email (value_pattern:email)")).toBeInTheDocument();
+    expect(screen.getByText(/Candidate identifier 'device_id'/)).toBeInTheDocument();
   });
 });
