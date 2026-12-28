@@ -15,8 +15,8 @@ from app.analytics.profiling import run_safe_aggregation
 
 _PII_PATTERNS: dict[str, re.Pattern[str]] = {
     "email": re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$"),
-    "phone": re.compile(r"^\+?[0-9\-\s()]{10,16}$"),
     "ssn_like": re.compile(r"^\d{3}-\d{2}-\d{4}$"),
+    "phone": re.compile(r"^\+?[0-9\-\s()]{10,16}$"),
     "ipv4": re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}$"),
 }
 
@@ -376,6 +376,13 @@ def parse_nl_catalog_query(query: str) -> dict[str, Any]:
         "or",
         "that",
         "have",
+        "csv",
+        "json",
+        "jsonl",
+        "xlsx",
+        "parquet",
+        "txt",
+        "zip",
     }
     tokens = [t for t in re.findall(r"[a-z0-9_]+", text) if t not in stop_words and not t.isdigit()]
     if tokens:
@@ -414,11 +421,16 @@ def run_nl_analytics(df: pd.DataFrame, question: str) -> dict[str, Any]:
             elif group_col is None and orig != metric_col:
                 group_col = orig
 
-    use_date = (
-        date_col
-        if any(w in text for w in ("monthly", "daily", "weekly", "trend", "over time"))
-        else None
+    wants_timeseries = any(
+        w in text for w in ("monthly", "daily", "weekly", "trend", "over time")
     )
+    if wants_timeseries and date_col is None:
+        for low, orig in cols_lower.items():
+            if "date" in low or "time" in low or "timestamp" in low:
+                date_col = orig
+                break
+
+    use_date = date_col if wants_timeseries else None
     freq = "D" if "daily" in text else ("W" if "weekly" in text else "M")
 
     plan = {
