@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { apiFetch, tokenStore } from "@/services/api";
+import { apiFetch, tokenStore, UNAUTHORIZED_EVENT } from "@/services/api";
 import type { MeResponse, TokenPairResponse } from "@/types/api";
 
 interface AuthContextValue {
@@ -41,6 +41,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refreshMe();
   }, [refreshMe]);
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      tokenStore.clear();
+      setMe(null);
+      setLoading(false);
+    };
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+  }, []);
 
   const completeAuth = useCallback(
     async (pair: TokenPairResponse) => {
