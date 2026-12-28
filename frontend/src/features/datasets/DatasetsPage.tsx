@@ -43,6 +43,8 @@ export function DatasetsPage() {
   const [dupName, setDupName] = useState("");
   const [folderOpen, setFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
+  const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
+  const [editingFolderName, setEditingFolderName] = useState("");
 
   const params = new URLSearchParams({ page: String(page), page_size: "15", sort_by: sortBy });
   if (search.trim()) params.set("search", search.trim());
@@ -111,10 +113,30 @@ export function DatasetsPage() {
         body: JSON.stringify({ name }),
       }),
     onSuccess: () => {
-      setFolderOpen(false);
       setNewFolderName("");
       notify("Folder created.", "success");
       void qc.invalidateQueries({ queryKey: ["folders"] });
+    },
+  });
+  const renameFolderMut = useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) =>
+      apiFetch<FolderItem>(`/datasets/folders/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name }),
+      }),
+    onSuccess: () => {
+      setEditingFolderId(null);
+      notify("Folder renamed.", "success");
+      void qc.invalidateQueries({ queryKey: ["folders"] });
+    },
+  });
+  const deleteFolderMut = useMutation({
+    mutationFn: (id: string) => apiFetch(`/datasets/folders/${id}`, { method: "DELETE" }),
+    onSuccess: (_, id) => {
+      if (folderId === id) setFolderId("");
+      notify("Folder deleted; datasets moved to root.", "info");
+      void qc.invalidateQueries({ queryKey: ["folders"] });
+      refresh();
     },
   });
 
@@ -130,7 +152,7 @@ export function DatasetsPage() {
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={() => setFolderOpen(true)}>
             <FolderPlus className="h-4 w-4" />
-            New Folder
+            Manage Folders
           </Button>
           <Link to="/upload">
             <Button size="sm">
@@ -408,27 +430,83 @@ export function DatasetsPage() {
 
       <Modal
         open={folderOpen}
-        title="Create folder"
-        description="Organize related datasets into logical collections."
-        onClose={() => setFolderOpen(false)}
+        title="Manage Folders"
+        description="Create, rename, or safely remove folders without deleting datasets."
+        onClose={() => {
+          setFolderOpen(false);
+          setEditingFolderId(null);
+        }}
       >
-        <Input
-          value={newFolderName}
-          onChange={(e) => setNewFolderName(e.target.value)}
-          placeholder="e.g. Finance, IoT Telemetry"
-          aria-label="Folder name"
-        />
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" size="sm" onClick={() => setFolderOpen(false)}>
-            Cancel
-          </Button>
-          <Button
-            size="sm"
-            disabled={!newFolderName.trim() || folderMut.isPending}
-            onClick={() => folderMut.mutate(newFolderName.trim())}
-          >
-            Create Folder
-          </Button>
+        <div className="space-y-4">
+          <div className="flex gap-2">
+            <Input
+              value={newFolderName}
+              onChange={(e) => setNewFolderName(e.target.value)}
+              placeholder="e.g. Finance, IoT Telemetry"
+              aria-label="Folder name"
+            />
+            <Button
+              size="sm"
+              disabled={!newFolderName.trim() || folderMut.isPending}
+              onClick={() => folderMut.mutate(newFolderName.trim())}
+            >
+              Create
+            </Button>
+          </div>
+
+          {(foldersQuery.data ?? []).length > 0 ? (
+            <div className="max-h-56 overflow-y-auto divide-y rounded-md border">
+              {(foldersQuery.data ?? []).map((f) => (
+                <div key={f.id} className="flex items-center justify-between gap-2 p-2.5 text-xs">
+                  {editingFolderId === f.id ? (
+                    <div className="flex flex-1 gap-1.5">
+                      <Input
+                        className="h-7 text-xs"
+                        aria-label={`Rename ${f.name}`}
+                        value={editingFolderName}
+                        onChange={(e) => setEditingFolderName(e.target.value)}
+                      />
+                      <Button
+                        size="sm"
+                        disabled={!editingFolderName.trim() || renameFolderMut.isPending}
+                        onClick={() =>
+                          renameFolderMut.mutate({ id: f.id, name: editingFolderName.trim() })
+                        }
+                      >
+                        Save
+                      </Button>
+                    </div>
+                  ) : (
+                    <>
+                      <span className="font-medium">{f.name}</span>
+                      <div className="flex gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setEditingFolderId(f.id);
+                            setEditingFolderName(f.name);
+                          }}
+                        >
+                          Rename
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Delete folder ${f.name}`}
+                          onClick={() => deleteFolderMut.mutate(f.id)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                        </Button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">No folders created yet.</p>
+          )}
         </div>
       </Modal>
     </div>

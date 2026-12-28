@@ -76,5 +76,9 @@ describe("DatasetsPage", () => {
 
     fireEvent.click(screen.getByLabelText("Delete Demo Retail Sales"));
     expect(screen.getByRole("dialog")).toHaveTextContent("Move dataset to trash?");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Manage Folders" }));
+    expect(screen.getByLabelText("Delete folder Finance")).toBeInTheDocument();
   });
 });
