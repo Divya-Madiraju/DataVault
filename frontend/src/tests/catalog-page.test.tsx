@@ -35,10 +35,61 @@ describe("CatalogPage", () => {
             ],
           };
         }
+        if (url.includes("/catalog/metadata/d1")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              dataset: {
+                id: "d1",
+                name: "Sales Ledger",
+                file_format: "csv",
+                row_count: 120,
+                file_size_bytes: 2048,
+                quality_score: 97.5,
+                classification: "internal",
+                is_synthetic: true,
+                tags: ["finance"],
+                updated_at: "2026-01-01T00:00:00Z",
+              },
+              columns: [
+                {
+                  id: "c1",
+                  name: "order_amount",
+                  inferred_type: "float",
+                  nullable: false,
+                  description: null,
+                  is_pii_candidate: false,
+                },
+              ],
+              related_datasets: [{ id: "d2", name: "Refund Events", file_format: "parquet" }],
+            }),
+          };
+        }
         return {
           ok: true,
           status: 200,
-          json: async () => ({ items: [], total: 0, page: 1, page_size: 30, pages: 1 }),
+          json: async () => ({
+            items: [
+              {
+                id: "d1",
+                name: "Sales Ledger",
+                description: "Synthetic monthly ledger",
+                file_format: "csv",
+                row_count: 120,
+                file_size_bytes: 2048,
+                quality_score: 97.5,
+                classification: "internal",
+                is_synthetic: true,
+                tags: ["finance"],
+                updated_at: "2026-01-01T00:00:00Z",
+              },
+            ],
+            total: 1,
+            page: 1,
+            page_size: 30,
+            pages: 1,
+          }),
         };
       }),
     );
@@ -53,6 +104,11 @@ describe("CatalogPage", () => {
     );
 
     expect(await screen.findByRole("button", { name: "finance" })).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Inspect metadata for Sales Ledger"));
+    expect(await screen.findByText("order_amount")).toBeInTheDocument();
+    expect(screen.getByText("Refund Events")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
     fireEvent.click(screen.getByRole("tab", { name: "Data Dictionary" }));
     expect(await screen.findByText("customer_email")).toBeInTheDocument();
     expect(screen.getByText("Candidate")).toBeInTheDocument();
